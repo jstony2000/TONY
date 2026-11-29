@@ -22,7 +22,7 @@ const LEGEND_ITEMS = [
 ];
 
 const AppContent = () => {
-  const { state, syncStatus, updateData } = useAppContext();
+  const { state, syncStatus, syncNotice, clearSyncNotice, updateData } = useAppContext();
   const { user, login, logout } = useAuth();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [direction, setDirection] = useState(0);
@@ -254,6 +254,15 @@ const AppContent = () => {
                 <Settings size={15} />
               </button>
             </div>
+          </div>
+        )}
+
+        {!isLandscapeMobile && syncNotice && (
+          <div
+            onClick={clearSyncNotice}
+            className="bg-[#00e676]/15 border-b border-[#00e676]/40 text-[#00e676] text-[11px] font-bold px-3 py-1 text-center cursor-pointer shrink-0 fade-in"
+          >
+            {syncNotice}
           </div>
         )}
 
