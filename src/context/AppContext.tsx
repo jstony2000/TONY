@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { STORAGE_KEYS, DEFAULT_CONFIG } from '../lib/constants';
+import { STORAGE_KEYS, DEFAULT_CONFIG, sanitizeImportedBackup } from '../lib/constants';
 import { useAuth } from './AuthContext';
 import { db } from '../lib/firebase';
 import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, writeBatch } from 'firebase/firestore';
@@ -17,9 +17,12 @@ type AppState = {
 type AppContextType = {
   state: AppState;
   syncStatus: SyncStatus;
+  syncNotice: string | null;
+  clearSyncNotice: () => void;
   updateData: (date: string, type: number) => void;
   updateExtra: (date: string, hours: number) => void;
   updateConfig: (year: string, newConfig: any) => void;
+  updateMonthConfig: (year: string, month: string, monthParams: any, baseYearConfig?: any) => void;
   updatePatron: (index: number, value: number) => void;
   updateStart: (date: string) => void;
   applyPatron: (year: number, refMonday: Date) => void;
@@ -29,7 +32,6 @@ type AppContextType = {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-// Divide lotes grandes en bloques de 400 para respetar el límite de 500 operaciones de Firestore
 async function commitOperationsInChunks(operations: Array<(batch: ReturnType<typeof writeBatch>) => void>) {
   const CHUNK_SIZE = 400;
   for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
@@ -40,7 +42,6 @@ async function commitOperationsInChunks(operations: Array<(batch: ReturnType<typ
   }
 }
 
-// Elimina undefined y convierte NaN a 0 para evitar rechazos de Firestore
 function sanitizeForFirestore(value: any): any {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : 0;
@@ -60,7 +61,6 @@ function sanitizeForFirestore(value: any): any {
   return value;
 }
 
-// Garantiza cumplimiento estricto de isValidUser() en firestore.rules
 function buildValidUserDoc(s: AppState) {
   const patron42 = Array.isArray(s.patron) && s.patron.length === 42
     ? s.patron.map(v => (v === 1 ? 1 : 0))
@@ -73,6 +73,17 @@ function buildValidUserDoc(s: AppState) {
     patron: patron42,
     start: startStr,
     config: cleanConfig,
+  };
+}
+
+function getDefaultAppState(): AppState {
+  const currentYear = new Date().getFullYear().toString();
+  return {
+    data: {},
+    extras: {},
+    config: { [currentYear]: { ...DEFAULT_CONFIG } },
+    patron: new Array(42).fill(0),
+    start: '2026-01-01',
   };
 }
 
@@ -118,18 +129,59 @@ function persistLocal(updated: AppState) {
   }
 }
 
+export function clearLocalUserStorage() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.DATA);
+    localStorage.removeItem(STORAGE_KEYS.EXTRAS);
+    localStorage.removeItem(STORAGE_KEYS.CONFIG);
+    localStorage.removeItem(STORAGE_KEYS.PATRON);
+    localStorage.removeItem(STORAGE_KEYS.START);
+    localStorage.removeItem(STORAGE_KEYS.DIRTY_OFFLINE);
+  } catch {
+    // Ignorar
+  }
+}
+
+function markDirtyOffline() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.DIRTY_OFFLINE, '1');
+  } catch {}
+}
+
+function isDirtyOffline(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.DIRTY_OFFLINE) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function clearDirtyOffline() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.DIRTY_OFFLINE);
+  } catch {}
+}
+
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   const { user } = useAuth();
   const [state, setState] = useState<AppState>(() => loadLocalSnapshot());
   const stateRef = useRef<AppState>(state);
+  const prevUserRef = useRef<typeof user>(user);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
-  const hasMigratedRef = useRef(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const hasMergedOnLoginRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // Monitorización de estado online/offline del navegador
+  const showNotice = (msg: string) => {
+    setSyncNotice(msg);
+    setTimeout(() => {
+      setSyncNotice(prev => (prev === msg ? null : prev));
+    }, 4000);
+  };
+
   useEffect(() => {
     const handleOffline = () => {
       if (user) setSyncStatus('offline');
@@ -145,10 +197,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [user]);
 
-  // Sincronización en tiempo real con Firebase Firestore + Espejo en LocalStorage
+  // Al cerrar sesión explícitamente, limpiar datos locales para privacidad en dispositivos compartidos
+  useEffect(() => {
+    if (prevUserRef.current && !user) {
+      clearLocalUserStorage();
+      const fresh = getDefaultAppState();
+      setState(fresh);
+      stateRef.current = fresh;
+      hasMergedOnLoginRef.current = false;
+      setSyncStatus('local');
+      showNotice('Sesión cerrada · Datos locales limpios');
+    }
+    prevUserRef.current = user;
+  }, [user]);
+
+  // Sincronización granular con Firebase Firestore + Fusión inteligente al iniciar sesión
   useEffect(() => {
     if (!user) {
-      hasMigratedRef.current = false;
+      hasMergedOnLoginRef.current = false;
       setSyncStatus('local');
       return;
     }
@@ -161,16 +227,36 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       (docSnap) => {
         if (docSnap.exists()) {
           const cloudSettings = docSnap.data();
-          setState(prev => {
-            const next: AppState = {
-              ...prev,
-              patron: Array.isArray(cloudSettings.patron) && cloudSettings.patron.length === 42 ? cloudSettings.patron : prev.patron,
-              start: typeof cloudSettings.start === 'string' ? cloudSettings.start : prev.start,
-              config: cloudSettings.config || prev.config,
+          const dirty = isDirtyOffline();
+
+          if (dirty) {
+            // Fusionar configuración local editada sin sesión con la nube por años
+            const localSnap = stateRef.current;
+            const mergedConfig = {
+              ...(cloudSettings.config || {}),
+              ...(localSnap.config || {}),
             };
+            const next: AppState = {
+              ...localSnap,
+              patron: localSnap.patron,
+              start: localSnap.start,
+              config: mergedConfig,
+            };
+            setState(next);
             persistLocal(next);
-            return next;
-          });
+            setDoc(userRef, buildValidUserDoc(next)).catch(() => {});
+          } else {
+            setState(prev => {
+              const next: AppState = {
+                ...prev,
+                patron: Array.isArray(cloudSettings.patron) && cloudSettings.patron.length === 42 ? cloudSettings.patron : prev.patron,
+                start: typeof cloudSettings.start === 'string' ? cloudSettings.start : prev.start,
+                config: cloudSettings.config || prev.config,
+              };
+              persistLocal(next);
+              return next;
+            });
+          }
         } else {
           setDoc(userRef, buildValidUserDoc(stateRef.current)).catch((err) => {
             console.warn('Error creating user profile in cloud:', err);
@@ -188,49 +274,61 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     const unsubTurns = onSnapshot(
       turnsRef,
       async (querySnap) => {
-        if (querySnap.empty && !hasMigratedRef.current) {
-          hasMigratedRef.current = true;
-          const currentLocal = stateRef.current;
-          const hasLocalData =
-            Object.keys(currentLocal.data).length > 0 ||
-            Object.keys(currentLocal.extras).length > 0;
+        const cloudData: Record<string, number> = {};
+        const cloudExtras: Record<string, number> = {};
 
-          if (hasLocalData) {
+        querySnap.forEach(docSnap => {
+          const turn = docSnap.data();
+          if (turn.type) cloudData[docSnap.id] = turn.type;
+          if (turn.extraHours) cloudExtras[docSnap.id] = turn.extraHours;
+        });
+
+        if (!hasMergedOnLoginRef.current) {
+          hasMergedOnLoginRef.current = true;
+          const localSnap = stateRef.current;
+          const hasLocalEntries =
+            Object.keys(localSnap.data).length > 0 ||
+            Object.keys(localSnap.extras).length > 0;
+          const shouldMergeLocal = hasLocalEntries && (querySnap.empty || isDirtyOffline());
+
+          if (shouldMergeLocal) {
+            const mergedData = { ...cloudData, ...localSnap.data };
+            const mergedExtras = { ...cloudExtras, ...localSnap.extras };
             const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+
             const allDates = new Set([
-              ...Object.keys(currentLocal.data),
-              ...Object.keys(currentLocal.extras),
+              ...Object.keys(localSnap.data),
+              ...Object.keys(localSnap.extras),
             ]);
+
             allDates.forEach(date => {
               const payload: Record<string, number> = {};
-              const t = Math.trunc(Number(currentLocal.data[date] || 0));
-              const e = Number(currentLocal.extras[date] || 0);
-              if (t !== 0) payload.type = t;
-              if (Number.isFinite(e) && e !== 0) payload.extraHours = e;
+              const t = Math.trunc(Number(mergedData[date] || 0));
+              const e = Number(mergedExtras[date] || 0);
+              if (t >= 1 && t <= 6) payload.type = t;
+              if (Number.isFinite(e) && e !== 0 && e >= -24 && e <= 24) payload.extraHours = e;
               if (Object.keys(payload).length > 0) {
                 ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
               }
             });
+
+            clearDirtyOffline();
             if (ops.length > 0) {
               await commitOperationsInChunks(ops).catch(console.error);
+              showNotice(
+                querySnap.empty
+                  ? `✓ ${ops.length} días subidos a la nube`
+                  : `✓ Cambios sin sesión (${ops.length} días) fusionados con la nube`
+              );
               return;
             }
+          } else {
+            clearDirtyOffline();
           }
-        } else {
-          hasMigratedRef.current = true;
         }
 
-        const newData: Record<string, number> = {};
-        const newExtras: Record<string, number> = {};
-
-        querySnap.forEach(docSnap => {
-          const turn = docSnap.data();
-          if (turn.type) newData[docSnap.id] = turn.type;
-          if (turn.extraHours) newExtras[docSnap.id] = turn.extraHours;
-        });
-
         setState(prev => {
-          const next: AppState = { ...prev, data: newData, extras: newExtras };
+          const next: AppState = { ...prev, data: cloudData, extras: cloudExtras };
           persistLocal(next);
           return next;
         });
@@ -249,22 +347,34 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [user]);
 
-  const syncUserSettings = async (updated: AppState) => {
-    if (!user) return;
+  // Escritura granular por campos para que ningún dispositivo pise los datos del otro
+  const patchUserFields = async (fields: Record<string, any>, fullFallbackState: AppState) => {
+    if (!user) {
+      markDirtyOffline();
+      return;
+    }
     setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
     const userRef = doc(db, 'users', user.uid);
     try {
-      await setDoc(userRef, buildValidUserDoc(updated));
+      await updateDoc(userRef, sanitizeForFirestore(fields));
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-    } catch (e) {
-      console.warn('Sync user settings error:', e);
+    } catch (e: any) {
+      if (e?.code === 'not-found') {
+        try {
+          await setDoc(userRef, buildValidUserDoc(fullFallbackState));
+          setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+          return;
+        } catch (err) {
+          console.warn('Fallback setDoc user failed:', err);
+        }
+      }
+      console.warn('Patch user fields error:', e);
       setSyncStatus('offline');
     }
   };
 
-  // Actualización optimista (0ms latencia en pantalla) + sincronización Firestore
   const updateData = async (date: string, type: number) => {
-    const cleanType = Math.trunc(Number(type)) || 0;
+    const cleanType = Math.max(0, Math.min(6, Math.trunc(Number(type)) || 0));
     const prevExtrasForDay = stateRef.current.extras[date];
 
     setState(prev => {
@@ -276,36 +386,41 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return next;
     });
 
-    if (user) {
-      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-      const turnRef = doc(db, 'users', user.uid, 'turns', date);
-      try {
-        if (cleanType === 0) {
-          if (prevExtrasForDay) {
+    if (!user) {
+      markDirtyOffline();
+      return;
+    }
+
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    const turnRef = doc(db, 'users', user.uid, 'turns', date);
+    try {
+      if (cleanType === 0) {
+        if (prevExtrasForDay) {
+          await updateDoc(turnRef, { type: 0 });
+        } else {
+          const turnSnap = await getDoc(turnRef);
+          if (turnSnap.exists() && turnSnap.data().extraHours) {
             await updateDoc(turnRef, { type: 0 });
           } else {
-            const turnSnap = await getDoc(turnRef);
-            if (turnSnap.exists() && turnSnap.data().extraHours) {
-              await updateDoc(turnRef, { type: 0 });
-            } else {
-              const batch = writeBatch(db);
-              batch.delete(turnRef);
-              await batch.commit();
-            }
+            const batch = writeBatch(db);
+            batch.delete(turnRef);
+            await batch.commit();
           }
-        } else {
-          await setDoc(turnRef, { type: cleanType }, { merge: true });
         }
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-      } catch (e) {
-        console.warn('Sync turn error:', e);
-        setSyncStatus('offline');
+      } else {
+        await setDoc(turnRef, { type: cleanType }, { merge: true });
       }
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (e) {
+      console.warn('Sync turn error:', e);
+      setSyncStatus('offline');
     }
   };
 
   const updateExtra = async (date: string, hours: number) => {
-    const cleanHours = !Number.isFinite(hours) || hours === 0 ? 0 : hours;
+    const cleanHours = !Number.isFinite(hours) || hours === 0
+      ? 0
+      : Math.max(-24, Math.min(24, hours));
     const prevTypeForDay = stateRef.current.data[date];
 
     setState(prev => {
@@ -317,31 +432,34 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return next;
     });
 
-    if (user) {
-      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-      const turnRef = doc(db, 'users', user.uid, 'turns', date);
-      try {
-        if (cleanHours === 0) {
-          if (prevTypeForDay) {
+    if (!user) {
+      markDirtyOffline();
+      return;
+    }
+
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    const turnRef = doc(db, 'users', user.uid, 'turns', date);
+    try {
+      if (cleanHours === 0) {
+        if (prevTypeForDay) {
+          await updateDoc(turnRef, { extraHours: 0 });
+        } else {
+          const turnSnap = await getDoc(turnRef);
+          if (turnSnap.exists() && turnSnap.data().type) {
             await updateDoc(turnRef, { extraHours: 0 });
           } else {
-            const turnSnap = await getDoc(turnRef);
-            if (turnSnap.exists() && turnSnap.data().type) {
-              await updateDoc(turnRef, { extraHours: 0 });
-            } else {
-              const batch = writeBatch(db);
-              batch.delete(turnRef);
-              await batch.commit();
-            }
+            const batch = writeBatch(db);
+            batch.delete(turnRef);
+            await batch.commit();
           }
-        } else {
-          await setDoc(turnRef, { extraHours: cleanHours }, { merge: true });
         }
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-      } catch (e) {
-        console.warn('Sync extra error:', e);
-        setSyncStatus('offline');
+      } else {
+        await setDoc(turnRef, { extraHours: cleanHours }, { merge: true });
       }
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (e) {
+      console.warn('Sync extra error:', e);
+      setSyncStatus('offline');
     }
   };
 
@@ -353,7 +471,32 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
     setState(updated);
     persistLocal(updated);
-    syncUserSettings(updated);
+    // Actualiza solo la rama config.<year> sin tocar otros años ni el patrón
+    patchUserFields({ [`config.${year}`]: cleanYearConf }, updated);
+  };
+
+  const updateMonthConfig = (year: string, month: string, monthParams: any, baseYearConfig?: any) => {
+    const cleanMonthParams = sanitizeForFirestore(monthParams);
+    const prevYearConf = baseYearConfig || stateRef.current.config[year] || { ...DEFAULT_CONFIG };
+    const nextYearConf = {
+      ...prevYearConf,
+      mesesParams: {
+        ...(prevYearConf.mesesParams || {}),
+        [month]: cleanMonthParams,
+      },
+    };
+    const updated: AppState = {
+      ...stateRef.current,
+      config: { ...stateRef.current.config, [year]: nextYearConf },
+    };
+    setState(updated);
+    persistLocal(updated);
+
+    if (stateRef.current.config[year]) {
+      patchUserFields({ [`config.${year}.mesesParams.${month}`]: cleanMonthParams }, updated);
+    } else {
+      patchUserFields({ [`config.${year}`]: nextYearConf }, updated);
+    }
   };
 
   const updatePatron = (index: number, value: number) => {
@@ -362,14 +505,14 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     const updated: AppState = { ...stateRef.current, patron: newPatron };
     setState(updated);
     persistLocal(updated);
-    syncUserSettings(updated);
+    patchUserFields({ patron: newPatron }, updated);
   };
 
   const updateStart = (date: string) => {
     const updated: AppState = { ...stateRef.current, start: date };
     setState(updated);
     persistLocal(updated);
-    syncUserSettings(updated);
+    patchUserFields({ start: date }, updated);
   };
 
   const applyPatron = async (year: number, refMonday: Date) => {
@@ -409,32 +552,33 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setState(updatedState);
     persistLocal(updatedState);
 
-    if (user) {
-      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-      const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
-      // Limpiar días anteriores que pasaron a LIBRE sin perder horas extra
-      oldYearDates.forEach(date => {
-        if (!updates[date]) {
-          const ref = doc(db, 'users', user.uid, 'turns', date);
-          if (prevExtras[date]) {
-            ops.push(b => b.set(ref, { type: 0 }, { merge: true }));
-          } else {
-            ops.push(b => b.delete(ref));
-          }
-        }
-      });
-      // Escribir nuevos turnos del patrón
-      Object.entries(updates).forEach(([date, type]) => {
+    if (!user) {
+      markDirtyOffline();
+      return;
+    }
+
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    oldYearDates.forEach(date => {
+      if (!updates[date]) {
         const ref = doc(db, 'users', user.uid, 'turns', date);
-        ops.push(b => b.set(ref, { type }, { merge: true }));
-      });
-      try {
-        await commitOperationsInChunks(ops);
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-      } catch (e) {
-        console.error('Error applying patron to Firestore:', e);
-        setSyncStatus('offline');
+        if (prevExtras[date]) {
+          ops.push(b => b.set(ref, { type: 0 }, { merge: true }));
+        } else {
+          ops.push(b => b.delete(ref));
+        }
       }
+    });
+    Object.entries(updates).forEach(([date, type]) => {
+      const ref = doc(db, 'users', user.uid, 'turns', date);
+      ops.push(b => b.set(ref, { type }, { merge: true }));
+    });
+    try {
+      await commitOperationsInChunks(ops);
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (e) {
+      console.error('Error applying patron to Firestore:', e);
+      setSyncStatus('offline');
     }
   };
 
@@ -455,7 +599,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setState(updatedState);
     persistLocal(updatedState);
 
-    if (user && toClear.length > 0) {
+    if (!user) {
+      markDirtyOffline();
+      return;
+    }
+
+    if (toClear.length > 0) {
       setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
       const ops = toClear.map(date => (b: ReturnType<typeof writeBatch>) => {
         const ref = doc(db, 'users', user.uid, 'turns', date);
@@ -476,73 +625,50 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const importData = (importedData: any): boolean => {
-    if (!importedData || typeof importedData !== 'object') return false;
-    const hasValidKey =
-      importedData.data ||
-      importedData.d ||
-      importedData.extras ||
-      importedData.e ||
-      importedData.configAnual ||
-      importedData.config ||
-      importedData.patron;
-    if (!hasValidKey) return false;
+    const sanitized = sanitizeImportedBackup(importedData);
+    if (!sanitized) return false;
 
     const prev = stateRef.current;
-    const nextData = importedData.data || importedData.d || prev.data;
-    const nextExtras = importedData.extras || importedData.e || prev.extras;
-    const nextPatron = Array.isArray(importedData.patron) && importedData.patron.length === 42
-      ? importedData.patron
-      : prev.patron;
-    const nextStart = typeof importedData.start === 'string' ? importedData.start : prev.start;
-
-    let nextConfig = prev.config;
-    if (importedData.configAnual) {
-      nextConfig = sanitizeForFirestore(importedData.configAnual);
-    } else if (importedData.config) {
-      if (importedData.config.salario !== undefined) {
-        nextConfig = { [new Date().getFullYear().toString()]: sanitizeForFirestore(importedData.config) };
-      } else {
-        nextConfig = sanitizeForFirestore(importedData.config);
-      }
-    }
-
     const updated: AppState = {
-      data: nextData,
-      extras: nextExtras,
-      patron: nextPatron,
-      start: nextStart,
-      config: nextConfig,
+      data: sanitized.data !== undefined ? sanitized.data : prev.data,
+      extras: sanitized.extras !== undefined ? sanitized.extras : prev.extras,
+      patron: sanitized.patron !== undefined ? sanitized.patron : prev.patron,
+      start: sanitized.start !== undefined ? sanitized.start : prev.start,
+      config: sanitized.config !== undefined ? sanitizeForFirestore(sanitized.config) : prev.config,
     };
 
     setState(updated);
     persistLocal(updated);
 
-    if (user) {
-      syncUserSettings(updated);
-      const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
-      const allDates = new Set([
-        ...Object.keys(updated.data || {}),
-        ...Object.keys(updated.extras || {}),
-      ]);
-      allDates.forEach(date => {
-        const payload: Record<string, number> = {};
-        const t = Math.trunc(Number(updated.data[date] || 0));
-        const e = Number(updated.extras[date] || 0);
-        if (t !== 0) payload.type = t;
-        if (Number.isFinite(e) && e !== 0) payload.extraHours = e;
-        if (Object.keys(payload).length > 0) {
-          ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
-        }
-      });
-      if (ops.length > 0) {
-        setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-        commitOperationsInChunks(ops)
-          .then(() => setSyncStatus(navigator.onLine ? 'synced' : 'offline'))
-          .catch((err) => {
-            console.error('Import Firestore error:', err);
-            setSyncStatus('offline');
-          });
+    if (!user) {
+      markDirtyOffline();
+      return true;
+    }
+
+    patchUserFields(buildValidUserDoc(updated), updated);
+    const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    const allDates = new Set([
+      ...Object.keys(updated.data || {}),
+      ...Object.keys(updated.extras || {}),
+    ]);
+    allDates.forEach(date => {
+      const payload: Record<string, number> = {};
+      const t = Math.trunc(Number(updated.data[date] || 0));
+      const e = Number(updated.extras[date] || 0);
+      if (t >= 1 && t <= 6) payload.type = t;
+      if (Number.isFinite(e) && e !== 0 && e >= -24 && e <= 24) payload.extraHours = e;
+      if (Object.keys(payload).length > 0) {
+        ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
       }
+    });
+    if (ops.length > 0) {
+      setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+      commitOperationsInChunks(ops)
+        .then(() => setSyncStatus(navigator.onLine ? 'synced' : 'offline'))
+        .catch((err) => {
+          console.error('Import Firestore error:', err);
+          setSyncStatus('offline');
+        });
     }
 
     return true;
@@ -553,9 +679,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       value={{
         state,
         syncStatus,
+        syncNotice,
+        clearSyncNotice: () => setSyncNotice(null),
         updateData,
         updateExtra,
         updateConfig,
+        updateMonthConfig,
         updatePatron,
         updateStart,
         applyPatron,
