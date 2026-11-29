@@ -32,7 +32,7 @@ const parseInputNumber = (raw: string): number | '' => {
 };
 
 export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, currentDate, initialTab = 'nomina' }) => {
-  const { state, updateConfig, applyPatron, updatePatron, updateStart, resetYear, importData } = useAppContext();
+  const { state, updateConfig, updateMonthConfig, applyPatron, updatePatron, updateStart, resetYear, importData } = useAppContext();
   const [year, setYear] = useState(currentDate.getFullYear().toString());
   const [month, setMonth] = useState(currentDate.getMonth().toString());
   
@@ -115,6 +115,24 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
     setMonthParams((prev: any) => ({ ...prev, [key]: value }));
   };
 
+  const saveMonthOnly = () => {
+    const cleanMonth = {
+      irpf: safeNum(monthParams.irpf, safeNum(config.deduccion, 20.64)),
+      prima: safeNum(monthParams.prima, 0),
+      otrosMes: monthParams.otrosMes === '' ? '' : safeNum(monthParams.otrosMes, 0),
+      ajusteNeto: safeNum(monthParams.ajusteNeto, 0),
+      hNocheManual: monthParams.hNocheManual === '' ? '' : safeNum(monthParams.hNocheManual, 0),
+      hFestivoManual: monthParams.hFestivoManual === '' ? '' : safeNum(monthParams.hFestivoManual, 0),
+      cobrarExtras: Boolean(monthParams.cobrarExtras),
+    };
+    setConfig((prev: any) => ({
+      ...prev,
+      mesesParams: { ...(prev.mesesParams || {}), [month]: cleanMonth }
+    }));
+    updateMonthConfig(year, month, cleanMonth, config);
+    showToast(`✓ Mes guardado (${MONTHS_ES[parseInt(month, 10) || 0]} ${year})`);
+  };
+
   const saveConfig = () => {
     const cleanConfig = {
       ...config,
@@ -149,7 +167,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
     };
     setConfig(cleanConfig);
     updateConfig(year, cleanConfig);
-    showToast(`✓ Configuración guardada (${MONTHS_ES[parseInt(month, 10) || 0]} ${year})`);
+    showToast(`✓ Datos del año ${year} guardados`);
   };
 
   const handleApplyPatron = () => {
@@ -429,7 +447,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
                 <Label htmlFor="cobrarExtras" className="text-sm font-bold cursor-pointer">Cobrar Horas Extra este mes (Si no, a Bolsa)</Label>
               </div>
 
-              <Button onClick={saveConfig} className="w-full bg-[#2979ff] hover:bg-blue-600 font-bold">GUARDAR CONFIGURACIÓN DEL MES</Button>
+              <Button onClick={saveMonthOnly} className="w-full bg-[#2979ff] hover:bg-blue-600 font-bold">GUARDAR CONFIGURACIÓN DEL MES</Button>
 
               <div id="printable-payslip" className="bg-white text-black p-3 sm:p-4 rounded font-mono text-[11px] sm:text-[13px] border border-gray-300 mt-4 overflow-x-auto shadow-md">
                 <div className="text-center font-bold text-[13px] sm:text-base border-b-2 border-black pb-2 mb-2 uppercase">
