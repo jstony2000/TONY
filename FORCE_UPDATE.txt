@@ -1,2 +1,2 @@
-Ultima actualizacion forzada: 2026-11-25 V54 PRO
-Persistencia offline Firestore, lotes 400, NaN-safe, Bolsa dinamica, Presets Extra y PDF A4.
+Ultima actualizacion forzada: 2026-11-29 V55 PRO
+Escritura granular por campos, fusion offline al login, limpieza en logout y reglas Firestore endurecidas.

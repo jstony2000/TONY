@@ -15,27 +15,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    function isValidDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
     function incoming() {
       return request.resource.data;
     }
 
-    function existing() {
-      return resource.data;
-    }
-
     // --- Validation Blueprints ---
-
     function isValidUser(data) {
       return data.keys().hasAll(['patron', 'start', 'config'])
-        && data.keys().size() == 3
+        && data.keys().hasOnly(['patron', 'start', 'config'])
         && data.patron is list
         && data.patron.size() == 42
         && data.start is string
@@ -44,25 +35,24 @@ service cloud.firestore {
     }
 
     function isValidTurn(data) {
-      // Turn data can have type or extraHours or both
-      return (data.keys().hasAny(['type', 'extraHours']))
-        && (data.get('type', 0) is int)
-        && (data.get('extraHours', 0) is number || data.get('extraHours', 0) is int);
+      return data.keys().hasAny(['type', 'extraHours'])
+        && data.keys().hasOnly(['type', 'extraHours'])
+        && (!('type' in data) || (data.type is int && data.type >= 0 && data.type <= 6))
+        && (!('extraHours' in data) || ((data.extraHours is number || data.extraHours is int) && data.extraHours >= -24 && data.extraHours <= 24));
     }
 
     // --- Match Rules ---
-
     match /users/{userId} {
       allow get: if isOwner(userId);
       allow create: if isOwner(userId) && isValidUser(incoming());
       allow update: if isOwner(userId) && isValidUser(incoming());
       
       match /turns/{dateStr} {
-        allow get: if isOwner(userId) && isValidId(dateStr);
+        allow get: if isOwner(userId) && isValidDateId(dateStr);
         allow list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(dateStr) && isValidTurn(incoming());
-        allow update: if isOwner(userId) && isValidId(dateStr) && isValidTurn(incoming());
-        allow delete: if isOwner(userId) && isValidId(dateStr);
+        allow create: if isOwner(userId) && isValidDateId(dateStr) && isValidTurn(incoming());
+        allow update: if isOwner(userId) && isValidDateId(dateStr) && isValidTurn(incoming());
+        allow delete: if isOwner(userId) && isValidDateId(dateStr);
       }
     }
   }
