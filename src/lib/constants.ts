@@ -1,4 +1,4 @@
-export const APP_VERSION = 'V54 PRO';
+export const APP_VERSION = 'V55 PRO';
 
 export const STORAGE_KEYS = {
   DATA: 'nomina_stellantis_universal_data_v3',
@@ -6,6 +6,7 @@ export const STORAGE_KEYS = {
   EXTRAS: 'nomina_stellantis_universal_extras_diarias_v1',
   PATRON: 'nomina_stellantis_universal_patron_v3',
   START: 'nomina_stellantis_universal_start_v3',
+  DIRTY_OFFLINE: 'nomina_stellantis_dirty_offline_v1',
 };
 
 export const SHIFT_TYPES = {
@@ -186,4 +187,88 @@ export const calculatePayrollForMonth = (
     baseSS, cuotaIRPF, cuotaSS, f99, irpfPct, ajusteNeto,
     totalBruto, totalDeduccion, liquido
   };
+};
+
+
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const sanitizeImportedBackup = (raw: any) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+  const hasAnySection =
+    raw.data !== undefined ||
+    raw.d !== undefined ||
+    raw.extras !== undefined ||
+    raw.e !== undefined ||
+    raw.configAnual !== undefined ||
+    raw.config !== undefined ||
+    raw.patron !== undefined ||
+    raw.start !== undefined;
+
+  if (!hasAnySection) return null;
+
+  const result: {
+    data?: Record<string, number>;
+    extras?: Record<string, number>;
+    config?: Record<string, any>;
+    patron?: number[];
+    start?: string;
+  } = {};
+
+  const rawData = raw.data ?? raw.d;
+  if (rawData !== undefined) {
+    if (typeof rawData !== 'object' || rawData === null || Array.isArray(rawData)) return null;
+    const cleanData: Record<string, number> = {};
+    Object.entries(rawData).forEach(([k, v]) => {
+      if (!DATE_KEY_REGEX.test(k)) return;
+      const t = Math.trunc(Number(v));
+      if (Number.isInteger(t) && t >= 1 && t <= 6) {
+        cleanData[k] = t;
+      }
+    });
+    result.data = cleanData;
+  }
+
+  const rawExtras = raw.extras ?? raw.e;
+  if (rawExtras !== undefined) {
+    if (typeof rawExtras !== 'object' || rawExtras === null || Array.isArray(rawExtras)) return null;
+    const cleanExtras: Record<string, number> = {};
+    Object.entries(rawExtras).forEach(([k, v]) => {
+      if (!DATE_KEY_REGEX.test(k)) return;
+      const h = Number(v);
+      if (Number.isFinite(h) && h !== 0 && h >= -24 && h <= 24) {
+        cleanExtras[k] = R2(h);
+      }
+    });
+    result.extras = cleanExtras;
+  }
+
+  if (raw.patron !== undefined) {
+    if (!Array.isArray(raw.patron) || raw.patron.length !== 42) return null;
+    result.patron = raw.patron.map((v: any) => (Number(v) === 1 ? 1 : 0));
+  }
+
+  if (raw.start !== undefined) {
+    if (typeof raw.start !== 'string' || !DATE_KEY_REGEX.test(raw.start)) return null;
+    result.start = raw.start;
+  }
+
+  const rawConf = raw.configAnual ?? raw.config;
+  if (rawConf !== undefined) {
+    if (typeof rawConf !== 'object' || rawConf === null || Array.isArray(rawConf)) return null;
+    if (rawConf.salario !== undefined) {
+      const yStr = new Date().getFullYear().toString();
+      result.config = { [yStr]: { ...DEFAULT_CONFIG, ...rawConf } };
+    } else {
+      const cleanYears: Record<string, any> = {};
+      Object.entries(rawConf).forEach(([yKey, yVal]) => {
+        if (/^\d{4}$/.test(yKey) && typeof yVal === 'object' && yVal !== null) {
+          cleanYears[yKey] = { ...DEFAULT_CONFIG, ...yVal };
+        }
+      });
+      result.config = cleanYears;
+    }
+  }
+
+  return result;
 };
