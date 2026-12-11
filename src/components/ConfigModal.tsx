@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -13,7 +13,8 @@ import {
   normalizeIrpf,
   getYearConfig,
   calculatePayrollForMonth,
-  calculateUnpaidExtrasForYear
+  calculateUnpaidExtrasForYear,
+  getReferenceMonday
 } from '../lib/constants';
 
 interface ConfigModalProps {
@@ -51,11 +52,21 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
   const [showAnnualBreakdown, setShowAnnualBreakdown] = useState(false);
   const [confirmResetYear, setConfirmResetYear] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2600);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
   };
+
+  const getValidYearStr = () => (/^\d{4}$/.test(year) ? year : currentDate.getFullYear().toString());
 
   useEffect(() => {
     if (isOpen) {
@@ -116,6 +127,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
   };
 
   const saveMonthOnly = () => {
+    const validYear = getValidYearStr();
+    if (validYear !== year) setYear(validYear);
     const cleanMonth = {
       irpf: safeNum(monthParams.irpf, safeNum(config.deduccion, 20.64)),
       prima: safeNum(monthParams.prima, 0),
@@ -129,11 +142,13 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
       ...prev,
       mesesParams: { ...(prev.mesesParams || {}), [month]: cleanMonth }
     }));
-    updateMonthConfig(year, month, cleanMonth, config);
-    showToast(`✓ Mes guardado (${MONTHS_ES[parseInt(month, 10) || 0]} ${year})`);
+    updateMonthConfig(validYear, month, cleanMonth, config);
+    showToast(`✓ Mes guardado (${MONTHS_ES[parseInt(month, 10) || 0]} ${validYear})`);
   };
 
   const saveConfig = () => {
+    const validYear = getValidYearStr();
+    if (validYear !== year) setYear(validYear);
     const cleanConfig = {
       ...config,
       salario: safeNum(config.salario, 2516.37),
@@ -145,6 +160,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
       festivo: safeNum(config.festivo, 7.9452),
       precioExtra: safeNum(config.precioExtra, 20),
       otros: safeNum(config.otros, 38.37),
+      mesesOtros: safeNum(config.mesesOtros, 12) === 11 ? 11 : 12,
       prorrataSS: safeNum(config.prorrataSS, 443.18),
       deduccion: safeNum(config.deduccion, 20.64),
       f99: safeNum(config.f99, 1.22),
@@ -166,30 +182,33 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
       }
     };
     setConfig(cleanConfig);
-    updateConfig(year, cleanConfig);
-    showToast(`✓ Datos del año ${year} guardados`);
+    updateConfig(validYear, cleanConfig);
+    showToast(`✓ Datos del año ${validYear} guardados`);
   };
 
   const handleApplyPatron = () => {
-    if (!state.start) return;
-    const refDate = new Date(state.start);
-    const day = refDate.getDay();
-    const diff = refDate.getDate() - day + (day === 0 ? -6 : 1);
-    const refMonday = new Date(refDate.setDate(diff));
-    applyPatron(parseInt(year, 10), refMonday);
-    showToast(`✓ Patrón aplicado al año ${year}`);
+    const refMonday = getReferenceMonday(state.start);
+    if (!refMonday) {
+      showToast('⚠️ Fecha de inicio de ciclo inválida');
+      return;
+    }
+    const validYear = getValidYearStr();
+    if (validYear !== year) setYear(validYear);
+    applyPatron(parseInt(validYear, 10), refMonday);
+    showToast(`✓ Patrón aplicado al año ${validYear}`);
     setTimeout(() => onClose(), 800);
   };
 
   const handleResetYear = () => {
+    const validYear = getValidYearStr();
     if (!confirmResetYear) {
       setConfirmResetYear(true);
       setTimeout(() => setConfirmResetYear(false), 4500);
       return;
     }
-    resetYear(parseInt(year, 10));
+    resetYear(parseInt(validYear, 10));
     setConfirmResetYear(false);
-    showToast(`✓ Turnos de ${year} borrados`);
+    showToast(`✓ Turnos de ${validYear} borrados`);
     setTimeout(() => onClose(), 700);
   };
 
@@ -258,26 +277,23 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
   const fmtN = (n: number) => safeNum(n, 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const renderPatternGrid = () => {
-    if (!state.start) return null;
-    const refDate = new Date(state.start);
-    const day = refDate.getDay();
-    const diff = refDate.getDate() - day + (day === 0 ? -6 : 1);
-    const refMonday = new Date(refDate.setDate(diff));
+    const refMonday = getReferenceMonday(state.start);
+    if (!refMonday) return null;
 
     const cells = [];
     for (let i = 0; i < 42; i++) {
-      const cd = new Date(refMonday);
-      cd.setDate(refMonday.getDate() + i);
+      const cd = new Date(refMonday.getFullYear(), refMonday.getMonth(), refMonday.getDate() + i, 12, 0, 0);
       const isWork = state.patron[i] !== 1;
       cells.push(
-        <div
+        <button
           key={i}
+          type="button"
           onClick={() => updatePatron(i, isWork ? 1 : 0)}
-          className={`flex flex-col items-center justify-center h-10 cursor-pointer font-bold text-sm text-white ${isWork ? 'bg-[#2979ff]' : 'bg-[#1a1a1a]'}`}
+          className={`flex flex-col items-center justify-center h-10 cursor-pointer font-bold text-sm text-white border-0 ${isWork ? 'bg-[#2979ff]' : 'bg-[#1a1a1a]'}`}
         >
-          <span className="text-[0.55em] text-gray-400 mb-0.5">{cd.toLocaleDateString('es-ES', { month: 'short' }).toUpperCase()}</span>
+          <span className="text-[0.55em] text-gray-300 mb-0.5">{cd.toLocaleDateString('es-ES', { month: 'short' }).toUpperCase()}</span>
           <span>{cd.getDate()}</span>
-        </div>
+        </button>
       );
     }
 
@@ -293,8 +309,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
   const payYear = nextMonthIdx === 0 ? yNum + 1 : yNum;
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="bg-[#1e1e1e] text-white border-gray-800 w-[95vw] max-w-5xl max-h-[95vh] overflow-y-auto px-4 sm:px-8">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="bg-[#1e1e1e] text-white border-gray-800 w-[95vw] sm:max-w-4xl max-h-[95vh] overflow-y-auto px-4 sm:px-8">
         <DialogHeader className="flex flex-row items-center justify-between pb-4 border-b border-gray-800">
           <DialogTitle className="flex items-center gap-2 text-xl font-black">
             <span>⚙️ AÑO:</span>
@@ -308,8 +324,24 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
                   type="number" 
                   value={year} 
                   onChange={handleYearChange}
-                  onBlur={() => setIsEditingYear(false)}
-                  onKeyDown={(e) => e.key === 'Enter' && setIsEditingYear(false)}
+                  onBlur={() => {
+                    const valid = getValidYearStr();
+                    if (valid !== year) {
+                      setYear(valid);
+                      loadConfigForYear(valid);
+                    }
+                    setIsEditingYear(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const valid = getValidYearStr();
+                      if (valid !== year) {
+                        setYear(valid);
+                        loadConfigForYear(valid);
+                      }
+                      setIsEditingYear(false);
+                    }
+                  }}
                   className="w-20 bg-transparent border-none text-center focus:outline-none focus:ring-0 p-0 m-0" 
                 />
               ) : (
@@ -674,8 +706,19 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({ isOpen, onClose, curre
 
               <div className="p-2 border border-gray-700 bg-[#222] rounded-md">
                 <Label className="text-xs font-bold text-[#2979ff] mb-1 block">Fijos Habituales (K70 + KEA + Transp):</Label>
-                <Input type="number" step="0.01" value={config.otros} onChange={(e) => handleConfigChange('otros', parseInputNumber(e.target.value))} className="bg-[#2a2a2a] border-gray-600 h-8" />
-                <p className="text-[10px] text-gray-400 mt-1 italic">Ej. Agosto: 38.37 € (K70 16.96 + KEA 17.77 + Transp 3.64).</p>
+                <div className="flex gap-2">
+                  <Input type="number" step="0.01" value={config.otros} onChange={(e) => handleConfigChange('otros', parseInputNumber(e.target.value))} className="bg-[#2a2a2a] border-gray-600 h-8 flex-1" />
+                  <Select value={String(safeNum(config.mesesOtros, 12) === 11 ? 11 : 12)} onValueChange={(v) => handleConfigChange('mesesOtros', parseInt(v, 10))}>
+                    <SelectTrigger className="bg-[#2a2a2a] border-gray-600 w-[122px] h-8 text-xs">
+                      <SelectValue>{safeNum(config.mesesOtros, 12) === 11 ? '11m (sin Ago)' : '12 meses'}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="bg-[#333] border-gray-600 text-white">
+                      <SelectItem value="12">12 meses</SelectItem>
+                      <SelectItem value="11">11m (sin Ago)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <p className="text-[10px] text-gray-400 mt-1 italic">Ej: 38.37 € (K70 16.96 + KEA 17.77 + Transp 3.64). Permite omitir Agosto.</p>
               </div>
 
               <div className="p-2 border border-gray-700 bg-[#222] rounded-md">

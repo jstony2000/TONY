@@ -40,61 +40,64 @@ export const MiniStats = ({ currentDate, onOpenConfigTab }: MiniStatsProps) => {
 
   return (
     <div className="grid grid-cols-6 gap-0.5 p-0.5 bg-black border-b border-gray-800 text-center flex-shrink-0 relative">
-      <div className="flex flex-col items-center justify-center font-bold border-r border-gray-800 py-1">
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-gray-400 flex flex-col items-center leading-tight">
-          H. TRAB<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">(1720/AÑO)</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{horasTrabajadas}h</span>
+      <div className="flex flex-col items-center justify-center font-bold border-r border-gray-800 py-1 px-0.5 min-w-0">
+        <span className="text-[9px] sm:text-[10px] uppercase text-gray-300 leading-tight truncate w-full">H. TRAB</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">1720/AÑO</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{horasTrabajadas}h</span>
       </div>
-      
-      <div
+
+      <button
+        type="button"
         onClick={() => onOpenConfigTab?.('datos')}
         title="Ajustar base de horas extra"
-        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ff9100]/15 hover:bg-[#ff9100]/25 cursor-pointer transition-colors py-1"
+        aria-label={`Horas extra anuales: ${hExtraAnual.toFixed(1)} horas. Pulsar para ajustar`}
+        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ff9100]/15 hover:bg-[#ff9100]/25 cursor-pointer transition-colors py-1 px-0.5 min-w-0"
       >
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-[#ff9100] flex flex-col items-center leading-tight">
-          EXTRAS ✎<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">&nbsp;</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{hExtraAnual.toFixed(1)}h</span>
-      </div>
+        <span className="text-[9px] sm:text-[10px] uppercase text-[#ff9100] leading-tight truncate w-full">EXTRAS ✎</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">{year}</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{hExtraAnual.toFixed(1)}h</span>
+      </button>
 
-      <div
+      <button
+        type="button"
         onClick={() => onOpenConfigTab?.('turnos')}
-        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ffea00]/15 hover:bg-[#ffea00]/25 cursor-pointer transition-colors py-1"
+        title="Ver configuración de turnos"
+        aria-label={`Días de convenio: ${cConvAnual} de 2 al año`}
+        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ffea00]/15 hover:bg-[#ffea00]/25 cursor-pointer transition-colors py-1 px-0.5 min-w-0"
       >
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-[#ffea00] flex flex-col items-center leading-tight">
-          CONV ✎<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">(2/AÑO)</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{cConvAnual}</span>
-      </div>
+        <span className="text-[9px] sm:text-[10px] uppercase text-[#ffea00] leading-tight truncate w-full">CONV ✎</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">2/AÑO</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{cConvAnual}</span>
+      </button>
 
-      <div
+      <button
+        type="button"
         onClick={() => onOpenConfigTab?.('datos')}
         title="Ajustar total días ADEC"
-        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#00b0ff]/15 hover:bg-[#00b0ff]/25 cursor-pointer transition-colors py-1"
+        aria-label={`Días de adecuación: ${cAdecAnual} de ${adecTotal}. Pulsar para ajustar`}
+        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#00b0ff]/15 hover:bg-[#00b0ff]/25 cursor-pointer transition-colors py-1 px-0.5 min-w-0"
       >
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-[#00b0ff] flex flex-col items-center leading-tight">
-          ADEC ✎<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">({cAdecAnual}/{adecTotal})</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{cAdecAnual}</span>
-      </div>
+        <span className="text-[9px] sm:text-[10px] uppercase text-[#00b0ff] leading-tight truncate w-full">ADEC ✎</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">{cAdecAnual}/{adecTotal}</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{cAdecAnual}</span>
+      </button>
 
-      <div
+      <button
+        type="button"
         onClick={() => onOpenConfigTab?.('datos')}
         title={conf.sumarExtrasABolsa ? `Base ${safeNum(conf.bolsa, 0).toFixed(1)}h + Extras a bolsa ${unpaidExtrasToBolsa.toFixed(1)}h` : 'Bolsa oficial manual'}
-        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ffd700]/15 hover:bg-[#ffd700]/25 cursor-pointer transition-colors py-1"
+        aria-label={`Bolsa de horas ${year}: ${bolsa} horas. Pulsar para ajustar`}
+        className="flex flex-col items-center justify-center font-bold border-r border-gray-800 bg-[#ffd700]/15 hover:bg-[#ffd700]/25 cursor-pointer transition-colors py-1 px-0.5 min-w-0"
       >
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-[#ffd700] flex flex-col items-center leading-tight">
-          BOLSA ✎<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">{year}</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{bolsa}h</span>
-      </div>
+        <span className="text-[9px] sm:text-[10px] uppercase text-[#ffd700] leading-tight truncate w-full">BOLSA ✎</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">{year}</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{bolsa}h</span>
+      </button>
 
-      <div className="flex flex-col items-center justify-center font-bold py-1">
-        <span className="text-[0.4rem] sm:text-[0.45rem] uppercase text-[#00e676] flex flex-col items-center leading-tight">
-          VAC<span className="text-[0.3rem] sm:text-[0.35rem] text-gray-500">(30/AÑO)</span>
-        </span>
-        <span className="text-[0.65rem] sm:text-xs text-white mt-0.5">{cVacAnual}</span>
+      <div className="flex flex-col items-center justify-center font-bold py-1 px-0.5 min-w-0">
+        <span className="text-[9px] sm:text-[10px] uppercase text-[#00e676] leading-tight truncate w-full">VAC</span>
+        <span className="text-[8px] sm:text-[9px] text-gray-400 leading-tight">30/AÑO</span>
+        <span className="text-[11px] sm:text-xs text-white mt-0.5 font-black">{cVacAnual}</span>
       </div>
     </div>
   );

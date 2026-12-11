@@ -127,12 +127,16 @@ export const Calendar: React.FC<CalendarProps> = ({ currentDate, editMode, onDay
           
           const isToday = fy === today.getFullYear() && fm === today.getMonth() && fd === today.getDate();
 
+          const ariaTxt = `${fd}/${fm + 1}/${fy} - ${label}${extraLabel ? `, extras ${extraLabel}` : ''}`;
+
           return (
-            <div
-              key={idx}
+            <button
+              key={dateStr}
+              type="button"
+              aria-label={ariaTxt}
               onClick={() => onDayClick(dateStr, fd, fm, fy)}
               className={cn(
-                "relative flex flex-col items-center justify-center min-h-0 h-full w-full rounded-lg transition-all select-none",
+                "relative flex flex-col items-center justify-center min-h-0 h-full w-full rounded-lg transition-all select-none border-0",
                 cls,
                 !item.isCurrentMonth && "opacity-35",
                 isToday && "ring-[3px] sm:ring-[4px] ring-white z-[20] shadow-[0_0_15px_4px_rgba(255,255,255,0.28)] scale-[1.04]",
@@ -141,16 +145,16 @@ export const Calendar: React.FC<CalendarProps> = ({ currentDate, editMode, onDay
               style={{ backgroundColor: bgColor }}
             >
               {extraLabel ? (
-                <div
+                <span
                   className={cn(
-                    "absolute top-0.5 right-0.5 text-[0.5rem] sm:text-[0.55rem] font-black px-1 rounded leading-tight",
+                    "absolute top-0.5 right-0.5 text-[0.55rem] sm:text-[0.6rem] font-black px-1 rounded leading-tight",
                     extraHours > 0 ? "bg-[#ff9100] text-black" : "bg-[#ff5252] text-white"
                   )}
                 >
                   {extraLabel}
-                </div>
+                </span>
               ) : null}
-              <div
+              <span
                 className={cn(
                   "font-black leading-none",
                   isLandscapeMobile ? "text-base sm:text-lg" : "text-xl sm:text-2xl"
@@ -158,17 +162,17 @@ export const Calendar: React.FC<CalendarProps> = ({ currentDate, editMode, onDay
                 style={{ color: textColor }}
               >
                 {fd}
-              </div>
-              <div
+              </span>
+              <span
                 className={cn(
                   "font-black uppercase leading-none",
-                  isLandscapeMobile ? "text-[0.48rem] mt-0.5" : "text-[0.52rem] sm:text-[0.55rem] mt-1"
+                  isLandscapeMobile ? "text-[0.5rem] mt-0.5" : "text-[0.55rem] sm:text-[0.6rem] mt-1"
                 )}
                 style={{ color: textColor === '#fff' ? '#fff' : textColor === '#000' ? '#000' : '#888' }}
               >
                 {label}
-              </div>
-            </div>
+              </span>
+            </button>
           );
         })}
       </div>

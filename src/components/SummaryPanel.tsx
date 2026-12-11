@@ -33,27 +33,29 @@ export const SummaryPanel = ({ currentDate, onOpenPayroll }: SummaryPanelProps) 
   const libres = daysInMonth - cT;
 
   return (
-    <div
+    <button
+      type="button"
       onClick={onOpenPayroll}
       title="Toca para abrir el recibo de nómina de este mes"
-      className="bg-[#111] hover:bg-[#171717] active:bg-[#1f1f1f] transition-colors cursor-pointer border-t border-gray-800 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] shrink-0 grid grid-cols-4 gap-2 text-center"
+      aria-label={`Resumen del mes: ${cT} trabajados, ${cN} noches, ${cF} festivos, ${libres} libres. Pulsar para abrir el recibo de nómina`}
+      className="w-full bg-[#111] hover:bg-[#171717] active:bg-[#1f1f1f] transition-colors cursor-pointer border-t border-gray-800 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+6px)] shrink-0 grid grid-cols-4 gap-2 text-center"
     >
       <div className="flex flex-col items-center justify-center">
-        <span className="text-[0.55rem] text-gray-400 uppercase font-black leading-tight">TRABAJADOS</span>
-        <span className="text-xl sm:text-2xl font-black text-white leading-tight mt-0.5">{cT}</span>
+        <span className="text-[0.58rem] text-gray-400 uppercase font-black leading-tight">TRABAJADOS</span>
+        <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cT}</span>
       </div>
       <div className="flex flex-col items-center justify-center">
-        <span className="text-[0.55rem] text-[#2979ff] uppercase font-black leading-tight">NOCHES</span>
-        <span className="text-xl sm:text-2xl font-black text-white leading-tight mt-0.5">{cN}</span>
+        <span className="text-[0.58rem] text-[#2979ff] uppercase font-black leading-tight">NOCHES</span>
+        <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cN}</span>
       </div>
       <div className="flex flex-col items-center justify-center">
-        <span className="text-[0.55rem] text-[#ff1744] uppercase font-black leading-tight">FESTIVOS</span>
-        <span className="text-xl sm:text-2xl font-black text-white leading-tight mt-0.5">{cF}</span>
+        <span className="text-[0.58rem] text-[#ff1744] uppercase font-black leading-tight">FESTIVOS</span>
+        <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cF}</span>
       </div>
       <div className="flex flex-col items-center justify-center">
-        <span className="text-[0.55rem] text-gray-400 uppercase font-black leading-tight">LIBRES</span>
-        <span className="text-xl sm:text-2xl font-black text-white leading-tight mt-0.5">{libres}</span>
+        <span className="text-[0.58rem] text-gray-400 uppercase font-black leading-tight">LIBRES</span>
+        <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{libres}</span>
       </div>
-    </div>
+    </button>
   );
 };

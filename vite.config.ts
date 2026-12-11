@@ -20,18 +20,19 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          navigateFallbackDenylist: [/\.(?:js|json|webmanifest|png|ico|css|svg)$/i],
         },
         devOptions: {
           enabled: false
         },
         manifest: {
-          name: 'Nómina Stellantis V55 PRO',
+          name: 'Nómina Stellantis V56 PRO',
           short_name: 'Nómina',
           description: 'Herramienta de cálculo y proyección de turnos',
           theme_color: '#050505',
           background_color: '#050505',
-          display: 'fullscreen',
-          display_override: ['fullscreen', 'standalone'],
+          display: 'standalone',
+          display_override: ['standalone', 'fullscreen'],
           orientation: 'any',
           start_url: './',
           scope: './',

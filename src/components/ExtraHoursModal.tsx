@@ -36,7 +36,7 @@ export const ExtraHoursModal: React.FC<ExtraHoursModalProps> = ({ isOpen, onClos
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="bg-[#1e1e1e] text-white border-gray-800 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-center text-[#ff9100] text-xl font-black">⏱️ HORAS EXTRA</DialogTitle>

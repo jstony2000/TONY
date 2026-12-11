@@ -1,5 +1,12 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut
+} from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
@@ -32,10 +39,27 @@ export const db = initDb();
 
 const googleProvider = new GoogleAuthProvider();
 
+export const resolveRedirectLogin = async () => {
+  try {
+    await getRedirectResult(auth);
+  } catch (error) {
+    console.warn('Redirect sign-in check failed', error);
+  }
+};
+
 export const loginWithGoogle = async () => {
   try {
     await signInWithPopup(auth, googleProvider);
-  } catch (error) {
+  } catch (error: any) {
+    const code = error?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return;
+    }
     console.error('Error signing in with Google', error);
     throw error;
   }

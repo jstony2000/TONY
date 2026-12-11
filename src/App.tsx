@@ -78,31 +78,21 @@ const AppContent = () => {
     };
   }, []);
 
-  // Activar pantalla completa automáticamente al primer toque en móvil si se abre desde navegador con barra URL
-  useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: fullscreen)').matches ||
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as any).standalone === true;
-
-    if (isStandalone) return;
-
-    const tryAutoFullscreen = () => {
-      const isMobileDevice = 'ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 600;
-      if (isMobileDevice && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }
-    };
-
-    window.addEventListener('touchend', tryAutoFullscreen, { once: true, passive: true });
-    return () => window.removeEventListener('touchend', tryAutoFullscreen);
-  }, []);
-
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
     } else {
       document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const handleAuthAction = () => {
+    if (!user) {
+      login().catch(() => {});
+      return;
+    }
+    if (window.confirm(`¿Cerrar sesión de ${user.email || 'Google'}?\n\nSe limpiarán los datos locales de este dispositivo (tus datos siguen guardados en la nube).`)) {
+      logout().catch(() => {});
     }
   };
 
@@ -132,7 +122,12 @@ const AppContent = () => {
   };
 
   const handleToday = () => {
-    setCurrentDate(new Date());
+    const now = new Date();
+    const curKey = currentDate.getFullYear() * 12 + currentDate.getMonth();
+    const nowKey = now.getFullYear() * 12 + now.getMonth();
+    if (curKey === nowKey) return;
+    setDirection(nowKey > curKey ? 1 : -1);
+    setCurrentDate(new Date(now.getFullYear(), now.getMonth(), 1));
   };
 
   const toggleLock = () => {
@@ -183,29 +178,87 @@ const AppContent = () => {
             : 'w-full max-w-[600px] border-x border-gray-800'
         }`}
       >
-        {/* Header ergonómico: Selector [< MES AÑO >] agrupado a la izquierda + 4 iconos de control a la derecha */}
-        {!isLandscapeMobile && (
-          <div className="flex justify-between items-center gap-1.5 px-2 sm:px-3 py-1.5 bg-[#111] border-b border-gray-800 shrink-0 min-h-[52px]">
-            <div className="flex items-center gap-1 flex-1 min-w-0 bg-[#1a1a1a] border border-gray-800 rounded-md p-0.5">
+        {/* Header ergonómico: compacto en horizontal móvil y completo en vertical/escritorio */}
+        {isLandscapeMobile ? (
+          <div className="flex justify-between items-center gap-1.5 px-2 py-1 bg-[#111] border-b border-gray-800 shrink-0 h-[36px]">
+            <div className="flex items-center gap-1 bg-[#1a1a1a] border border-gray-800 rounded p-0.5">
               <button
+                type="button"
                 onClick={handlePrevMonth}
                 title="Mes anterior"
+                aria-label="Mes anterior"
+                className="w-6 h-6 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={handleToday}
+                title="Toca para ir al mes actual"
+                className="px-2 text-white uppercase font-black text-xs tracking-tight truncate cursor-pointer hover:text-[#2979ff]"
+              >
+                {currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).replace(' de ', ' ')}
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                title="Mes siguiente"
+                aria-label="Mes siguiente"
+                className="w-6 h-6 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleLock}
+                title={editMode === 0 ? 'Bloqueado (pulsa para editar turnos)' : editMode === 1 ? 'Modo Edición Turnos' : 'Modo Horas Extra'}
+                aria-label={editMode === 0 ? 'Bloqueado' : editMode === 1 ? 'Modo Edición Turnos' : 'Modo Horas Extra'}
+                className={`w-7 h-7 flex items-center justify-center border border-gray-700 rounded cursor-pointer ${
+                  editMode === 0 ? 'bg-red-600' : editMode === 1 ? 'bg-green-500' : 'bg-orange-500'
+                }`}
+              >
+                {editMode === 0 ? <Lock size={13} /> : editMode === 1 ? <Unlock size={13} /> : <Clock size={13} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenConfigTab('nomina')}
+                title="Configuración y Simulación de Nómina"
+                aria-label="Configuración y Simulación de Nómina"
+                className="w-7 h-7 flex items-center justify-center bg-[#2a2a2a] border border-gray-700 rounded text-white cursor-pointer"
+              >
+                <Settings size={13} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex justify-between items-center gap-1.5 px-2 sm:px-3 py-1.5 bg-[#111] border-b border-gray-800 shrink-0 min-h-[50px]">
+            <div className="flex items-center gap-1 flex-1 min-w-0 bg-[#1a1a1a] border border-gray-800 rounded-md p-0.5">
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                title="Mes anterior"
+                aria-label="Mes anterior"
                 className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
               >
                 <ChevronLeft size={17} />
               </button>
 
-              <h2
+              <button
+                type="button"
                 onClick={handleToday}
                 title="Toca para ir al mes actual"
-                className="flex-1 min-w-0 text-center m-0 px-1 text-white uppercase font-black text-[13px] sm:text-lg tracking-tight truncate cursor-pointer hover:text-[#2979ff] transition-colors"
+                className="flex-1 min-w-0 text-center m-0 px-1 text-white uppercase font-black text-[13px] sm:text-lg tracking-tight truncate cursor-pointer hover:text-[#2979ff] transition-colors bg-transparent border-0"
               >
                 {currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).replace(' de ', ' ')}
-              </h2>
+              </button>
 
               <button
+                type="button"
                 onClick={handleNextMonth}
                 title="Mes siguiente"
+                aria-label="Mes siguiente"
                 className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
               >
                 <ChevronRight size={17} />
@@ -213,20 +266,23 @@ const AppContent = () => {
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              <button 
-                onClick={toggleLock} 
-                title={editMode === 0 ? 'Bloqueado' : editMode === 1 ? 'Modo Edición Turnos' : 'Modo Horas Extra'}
+              <button
+                type="button"
+                onClick={toggleLock}
+                title={editMode === 0 ? 'Bloqueado (pulsa para editar turnos)' : editMode === 1 ? 'Modo Edición Turnos' : 'Modo Horas Extra'}
+                aria-label={editMode === 0 ? 'Bloqueado (pulsa para editar turnos)' : editMode === 1 ? 'Modo Edición Turnos' : 'Modo Horas Extra'}
                 className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center border border-gray-700 rounded transition-colors cursor-pointer ${
-                  editMode === 0 ? 'bg-red-600 hover:bg-red-700' : 
-                  editMode === 1 ? 'bg-green-500 hover:bg-green-600' : 
+                  editMode === 0 ? 'bg-red-600 hover:bg-red-700' :
+                  editMode === 1 ? 'bg-green-500 hover:bg-green-600' :
                   'bg-orange-500 hover:bg-orange-600'
                 }`}
               >
                 {editMode === 0 ? <Lock size={15} /> : editMode === 1 ? <Unlock size={15} /> : <Clock size={15} />}
               </button>
 
-              <button 
-                onClick={user ? logout : login} 
+              <button
+                type="button"
+                onClick={handleAuthAction}
                 className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center bg-[#2a2a2a] border border-gray-700 rounded hover:bg-gray-700 cursor-pointer ${
                   !user ? 'text-gray-400' :
                   syncStatus === 'offline' ? 'text-amber-400' :
@@ -234,21 +290,26 @@ const AppContent = () => {
                   'text-[#00e676]'
                 }`}
                 title={getCloudTitle()}
+                aria-label={getCloudTitle()}
               >
                 {!user ? <UserIcon size={15} /> : syncStatus === 'offline' ? <CloudOff size={15} /> : <Cloud size={15} />}
               </button>
 
               <button
+                type="button"
                 onClick={toggleFullscreen}
-                title="Pantalla completa"
+                title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
                 className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center bg-[#2a2a2a] border border-gray-700 rounded hover:bg-gray-700 text-[#2979ff] cursor-pointer"
               >
                 {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               </button>
 
               <button
+                type="button"
                 onClick={() => handleOpenConfigTab('nomina')}
                 title="Configuración y Simulación de Nómina"
+                aria-label="Configuración y Simulación de Nómina"
                 className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center bg-[#2a2a2a] border border-gray-700 rounded hover:bg-gray-700 text-white cursor-pointer"
               >
                 <Settings size={15} />
@@ -275,7 +336,7 @@ const AppContent = () => {
         <div className="relative flex-1 min-h-0 overflow-hidden">
           <AnimatePresence initial={false} custom={direction}>
             <motion.div
-              key={currentDate.toISOString()}
+              key={`${currentDate.getFullYear()}-${currentDate.getMonth()}`}
               custom={direction}
               initial={{ x: direction > 0 ? 300 : -300, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}

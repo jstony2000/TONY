@@ -1,4 +1,4 @@
-export const APP_VERSION = 'V55 PRO';
+export const APP_VERSION = 'V56 PRO';
 
 export const STORAGE_KEYS = {
   DATA: 'nomina_stellantis_universal_data_v3',
@@ -191,6 +191,28 @@ export const calculatePayrollForMonth = (
 
 
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const parseLocalDate = (dateStr: string): Date | null => {
+  if (typeof dateStr !== 'string' || !DATE_KEY_REGEX.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, 12, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return dt;
+};
+
+export const getReferenceMonday = (dateStr: string): Date | null => {
+  const ref = parseLocalDate(dateStr);
+  if (!ref) return null;
+  const day = ref.getDay();
+  const offsetToMonday = day === 0 ? -6 : 1 - day;
+  return new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + offsetToMonday, 12, 0, 0);
+};
+
+export const diffDaysUTC = (a: Date, b: Date): number => {
+  const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((utcA - utcB) / 86400000);
+};
 
 export const sanitizeImportedBackup = (raw: any) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

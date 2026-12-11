@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { STORAGE_KEYS, DEFAULT_CONFIG, sanitizeImportedBackup } from '../lib/constants';
+import { STORAGE_KEYS, DEFAULT_CONFIG, sanitizeImportedBackup, diffDaysUTC } from '../lib/constants';
 import { useAuth } from './AuthContext';
 import { db } from '../lib/firebase';
 import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, writeBatch } from 'firebase/firestore';
@@ -169,15 +169,23 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const prevUserRef = useRef<typeof user>(user);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasMergedOnLoginRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
   const showNotice = (msg: string) => {
     setSyncNotice(msg);
-    setTimeout(() => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
       setSyncNotice(prev => (prev === msg ? null : prev));
     }, 4000);
   };
@@ -534,7 +542,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     const updates: Record<string, number> = {};
 
     while (d <= end) {
-      const diff = Math.round((d.getTime() - refMonday.getTime()) / 86400000);
+      const diff = diffDaysUTC(d, refMonday);
       let pIdx = diff % 42;
       if (pIdx < 0) pIdx += 42;
 
@@ -647,18 +655,31 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     patchUserFields(buildValidUserDoc(updated), updated);
     const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
-    const allDates = new Set([
+    const nextDates = new Set([
       ...Object.keys(updated.data || {}),
       ...Object.keys(updated.extras || {}),
     ]);
-    allDates.forEach(date => {
+    const prevDates = new Set([
+      ...Object.keys(prev.data || {}),
+      ...Object.keys(prev.extras || {}),
+    ]);
+
+    prevDates.forEach(date => {
+      if (!nextDates.has(date)) {
+        ops.push(b => b.delete(doc(db, 'users', user.uid, 'turns', date)));
+      }
+    });
+
+    nextDates.forEach(date => {
       const payload: Record<string, number> = {};
       const t = Math.trunc(Number(updated.data[date] || 0));
       const e = Number(updated.extras[date] || 0);
       if (t >= 1 && t <= 6) payload.type = t;
       if (Number.isFinite(e) && e !== 0 && e >= -24 && e <= 24) payload.extraHours = e;
       if (Object.keys(payload).length > 0) {
-        ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
+        ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload));
+      } else {
+        ops.push(b => b.delete(doc(db, 'users', user.uid, 'turns', date)));
       }
     });
     if (ops.length > 0) {

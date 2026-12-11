@@ -1,2 +1,0 @@
-Ultima actualizacion forzada: 2026-11-29 V55 PRO
-Escritura granular por campos, fusion offline al login, limpieza en logout y reglas Firestore endurecidas.
