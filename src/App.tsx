@@ -15,6 +15,8 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock,
   User as UserIcon,
   Cloud,
@@ -27,14 +29,57 @@ import {
 } from 'lucide-react';
 import { SHIFT_TYPES, STORAGE_KEYS, getYearConfig, isConfigEmpty } from './lib/constants';
 
+// Colores vivos y de alto contraste para que cada turno destaque claramente en la barra desplegable
 const BRUSH_ITEMS = [
-  { type: SHIFT_TYPES.DIA, label: 'DÍA', fullLabel: 'Día', dotClass: 'bg-white border border-gray-400' },
-  { type: SHIFT_TYPES.NOCHE, label: 'NOCHE', fullLabel: 'Noche', dotClass: 'bg-[#2979ff]' },
-  { type: SHIFT_TYPES.FESTIVO, label: 'FEST', fullLabel: 'Festivo', dotClass: 'bg-[#ff1744]' },
-  { type: SHIFT_TYPES.VACACIONES, label: 'VAC', fullLabel: 'Vacaciones', dotClass: 'bg-[#00e676]' },
-  { type: SHIFT_TYPES.CONVENIO, label: 'CONV', fullLabel: 'Convenio', dotClass: 'bg-[#ffea00]' },
-  { type: SHIFT_TYPES.ADECUACION, label: 'ADEC', fullLabel: 'Adecuación', dotClass: 'bg-[#00b0ff]' },
-  { type: SHIFT_TYPES.LIBRE, label: 'LIBRE', fullLabel: 'Libre', dotClass: 'bg-[#999]' },
+  {
+    type: SHIFT_TYPES.DIA,
+    label: 'DÍA',
+    fullLabel: 'Día',
+    dotClass: 'bg-white border border-gray-400',
+    vividClass: 'bg-white text-black border-gray-300',
+  },
+  {
+    type: SHIFT_TYPES.NOCHE,
+    label: 'NOCHE',
+    fullLabel: 'Noche',
+    dotClass: 'bg-[#2979ff]',
+    vividClass: 'bg-[#2979ff] text-white border-[#82b1ff]',
+  },
+  {
+    type: SHIFT_TYPES.FESTIVO,
+    label: 'FEST',
+    fullLabel: 'Festivo',
+    dotClass: 'bg-[#ff1744]',
+    vividClass: 'bg-[#ff1744] text-white border-[#ff8a80]',
+  },
+  {
+    type: SHIFT_TYPES.VACACIONES,
+    label: 'VAC',
+    fullLabel: 'Vacaciones',
+    dotClass: 'bg-[#00e676]',
+    vividClass: 'bg-[#00e676] text-black border-[#b9f6ca]',
+  },
+  {
+    type: SHIFT_TYPES.CONVENIO,
+    label: 'CONV',
+    fullLabel: 'Convenio',
+    dotClass: 'bg-[#ffea00]',
+    vividClass: 'bg-[#ffea00] text-black border-[#ffff8d]',
+  },
+  {
+    type: SHIFT_TYPES.ADECUACION,
+    label: 'ADEC',
+    fullLabel: 'Adecuación',
+    dotClass: 'bg-[#00b0ff]',
+    vividClass: 'bg-[#00b0ff] text-black border-[#80d8ff]',
+  },
+  {
+    type: SHIFT_TYPES.LIBRE,
+    label: 'LIBRE',
+    fullLabel: 'Libre',
+    dotClass: 'bg-[#9e9e9e]',
+    vividClass: 'bg-[#363636] text-white border-[#a3a3a3]',
+  },
 ];
 
 const AppContent = () => {
@@ -44,6 +89,7 @@ const AppContent = () => {
   const [direction, setDirection] = useState(0);
   const [editMode, setEditMode] = useState(0); // 0: Bloqueado, 1: Turnos, 2: Extras
   const [activeBrush, setActiveBrush] = useState<number | null>(null);
+  const [isBrushOpen, setIsBrushOpen] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [initialConfigTab, setInitialConfigTab] = useState('nomina');
   const [isAccountOpen, setIsAccountOpen] = useState(false);
@@ -64,7 +110,6 @@ const AppContent = () => {
     }
   });
 
-  // Abrir automáticamente el diálogo de confirmación cuando el usuario inicia sesión y hay datos pendientes de confirmar
   useEffect(() => {
     if (pendingCloudRestore) {
       setIsAccountOpen(true);
@@ -170,7 +215,12 @@ const AppContent = () => {
     setLockedHint(false);
     setEditMode((prev) => {
       const next = (prev + 1) % 3;
-      if (next !== 1) setActiveBrush(null);
+      if (next === 1) {
+        setIsBrushOpen(true);
+      } else {
+        setActiveBrush(null);
+        if (next === 0) setIsBrushOpen(false);
+      }
       return next;
     });
   };
@@ -178,6 +228,7 @@ const AppContent = () => {
   const deactivateBrush = () => {
     setActiveBrush(null);
     setEditMode(0);
+    setIsBrushOpen(false);
   };
 
   const handleDayClick = (dateStr: string, day: number, month: number, year: number) => {
@@ -233,18 +284,18 @@ const AppContent = () => {
             : 'w-full max-w-[600px] border-x border-gray-800'
         }`}
       >
-        {/* Header ergonómico */}
+        {/* Header compacto para dar máxima altura al calendario */}
         {isLandscapeMobile ? (
-          <div className="flex justify-between items-center gap-1.5 px-2 py-1 bg-[#111] border-b border-gray-800 shrink-0 min-h-[44px]">
+          <div className="flex justify-between items-center gap-1.5 px-2 py-1 bg-[#111] border-b border-gray-800 shrink-0 min-h-[38px]">
             <div className="flex items-center gap-1 bg-[#1a1a1a] border border-gray-700 rounded p-0.5">
               <button
                 type="button"
                 onClick={handlePrevMonth}
                 title="Mes anterior"
                 aria-label="Mes anterior"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={15} />
               </button>
               <button
                 type="button"
@@ -259,9 +310,9 @@ const AppContent = () => {
                 onClick={handleNextMonth}
                 title="Mes siguiente"
                 aria-label="Mes siguiente"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white cursor-pointer"
               >
-                <ChevronRight size={16} />
+                <ChevronRight size={15} />
               </button>
             </div>
             <div className="flex items-center gap-1">
@@ -270,7 +321,7 @@ const AppContent = () => {
                 onClick={toggleLock}
                 title={editMode === 0 ? 'Calendario bloqueado (pulsa para editar turnos)' : editMode === 1 ? 'Editando turnos' : 'Editando horas extra'}
                 aria-label={editMode === 0 ? 'Calendario bloqueado, pulsar para editar turnos' : editMode === 1 ? 'Modo edición de turnos' : 'Modo horas extra'}
-                className={`min-h-[36px] px-2 flex items-center gap-1 border border-gray-600 rounded text-[11px] font-bold cursor-pointer ${
+                className={`min-h-[32px] px-2 flex items-center gap-1 border border-gray-600 rounded text-[11px] font-bold cursor-pointer ${
                   editMode === 0 ? 'bg-red-600 text-white' : editMode === 1 ? 'bg-green-500 text-black' : 'bg-orange-500 text-black'
                 }`}
               >
@@ -282,7 +333,7 @@ const AppContent = () => {
                 onClick={() => handleOpenConfigTab('nomina')}
                 title="Configuración y Simulación de Nómina"
                 aria-label="Abrir configuración y simulación de nómina"
-                className="min-h-[36px] px-2 flex items-center gap-1 bg-[#2a2a2a] border border-gray-600 rounded text-[11px] font-bold text-white cursor-pointer"
+                className="min-h-[32px] px-2 flex items-center gap-1 bg-[#2a2a2a] border border-gray-600 rounded text-[11px] font-bold text-white cursor-pointer"
               >
                 <Settings size={13} />
                 <span>Ajustes</span>
@@ -291,17 +342,17 @@ const AppContent = () => {
           </div>
         ) : (
           <header className="flex flex-col bg-[#111] border-b border-gray-800 shrink-0">
-            {/* Fila 1: Navegación de mes + Ayuda (zonas táctiles ≥ 44x44px) */}
-            <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-1">
-              <div className="flex items-center gap-1 flex-1 min-w-0 bg-[#1a1a1a] border border-gray-700 rounded-md p-0.5">
+            {/* Fila 1 compacta: Mes + Ayuda */}
+            <div className="flex items-center gap-1 px-1.5 pt-1 pb-1">
+              <div className="flex items-center gap-0.5 flex-1 min-w-0 bg-[#1a1a1a] border border-gray-700 rounded-md p-0.5">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
                   title="Mes anterior"
                   aria-label="Mes anterior"
-                  className="min-w-[44px] min-h-[44px] shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
+                  className="min-w-[36px] min-h-[34px] shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
                 >
-                  <ChevronLeft size={20} />
+                  <ChevronLeft size={18} />
                 </button>
 
                 <button
@@ -309,7 +360,7 @@ const AppContent = () => {
                   onClick={handleToday}
                   title="Toca para volver al mes actual"
                   aria-label={`Mes mostrado: ${currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })}. Pulsar para ir al mes actual`}
-                  className="flex-1 min-w-0 min-h-[44px] text-center m-0 px-1 text-white uppercase font-black text-sm sm:text-lg tracking-tight truncate cursor-pointer hover:text-[#64b5f6] transition-colors bg-transparent border-0"
+                  className="flex-1 min-w-0 min-h-[34px] text-center m-0 px-1 text-white uppercase font-black text-xs sm:text-base tracking-tight truncate cursor-pointer hover:text-[#64b5f6] transition-colors bg-transparent border-0"
                 >
                   {currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).replace(' de ', ' ')}
                 </button>
@@ -319,9 +370,9 @@ const AppContent = () => {
                   onClick={handleNextMonth}
                   title="Mes siguiente"
                   aria-label="Mes siguiente"
-                  className="min-w-[44px] min-h-[44px] shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
+                  className="min-w-[36px] min-h-[34px] shrink-0 flex items-center justify-center bg-[#2a2a2a] hover:bg-gray-700 rounded text-white active:scale-95 transition-transform cursor-pointer"
                 >
-                  <ChevronRight size={20} />
+                  <ChevronRight size={18} />
                 </button>
               </div>
 
@@ -330,15 +381,14 @@ const AppContent = () => {
                 onClick={() => setIsHelpOpen(true)}
                 title="Guía rápida y glosario de códigos"
                 aria-label="Abrir guía rápida y glosario de abreviaturas y códigos"
-                className="min-w-[44px] min-h-[44px] shrink-0 flex flex-col items-center justify-center bg-[#232323] border border-gray-600 rounded-md hover:bg-gray-700 text-[#64b5f6] cursor-pointer px-1.5"
+                className="min-w-[38px] min-h-[36px] shrink-0 flex items-center justify-center bg-[#232323] border border-gray-600 rounded-md hover:bg-gray-700 text-[#64b5f6] cursor-pointer px-1.5"
               >
                 <HelpCircle size={17} />
-                <span className="text-[9px] font-bold leading-none mt-0.5 text-gray-200">Ayuda</span>
               </button>
             </div>
 
-            {/* Fila 2: Acciones principales con etiquetas visibles y mínimo 44px de alto */}
-            <div className="grid grid-cols-4 gap-1 px-2 pb-1.5">
+            {/* Fila 2 compacta: Acciones con etiqueta visible */}
+            <div className="grid grid-cols-4 gap-1 px-1.5 pb-1">
               <button
                 type="button"
                 onClick={toggleLock}
@@ -356,7 +406,7 @@ const AppContent = () => {
                     ? 'Modo edición de turnos activo. Pulsar para editar horas extra'
                     : 'Modo horas extra activo. Pulsar para bloquear el calendario'
                 }
-                className={`min-h-[44px] px-1.5 flex items-center justify-center gap-1 border rounded-md text-[11px] font-black transition-colors cursor-pointer ${
+                className={`min-h-[32px] px-1 flex items-center justify-center gap-1 border rounded text-[11px] font-black transition-colors cursor-pointer ${
                   editMode === 0
                     ? 'bg-red-600 hover:bg-red-700 border-red-400/50 text-white'
                     : editMode === 1
@@ -364,14 +414,14 @@ const AppContent = () => {
                     : 'bg-orange-500 hover:bg-orange-600 border-orange-300/60 text-black'
                 }`}
               >
-                {editMode === 0 ? <Lock size={14} className="shrink-0" /> : editMode === 1 ? <Unlock size={14} className="shrink-0" /> : <Clock size={14} className="shrink-0" />}
+                {editMode === 0 ? <Lock size={13} className="shrink-0" /> : editMode === 1 ? <Unlock size={13} className="shrink-0" /> : <Clock size={13} className="shrink-0" />}
                 <span className="truncate">{editMode === 0 ? 'Bloq.' : editMode === 1 ? 'Turnos' : 'Extras'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsAccountOpen(true)}
-                className={`min-h-[44px] px-1.5 flex items-center justify-center gap-1 bg-[#232323] border rounded-md hover:bg-gray-700 text-[11px] font-bold cursor-pointer ${
+                className={`min-h-[32px] px-1 flex items-center justify-center gap-1 bg-[#232323] border rounded hover:bg-gray-700 text-[11px] font-bold cursor-pointer ${
                   !user
                     ? 'border-gray-600 text-gray-100'
                     : syncStatus === 'offline'
@@ -384,11 +434,11 @@ const AppContent = () => {
                 aria-label={getCloudAria()}
               >
                 {!user ? (
-                  <UserIcon size={14} className="shrink-0" />
+                  <UserIcon size={13} className="shrink-0" />
                 ) : syncStatus === 'offline' ? (
-                  <CloudOff size={14} className="shrink-0" />
+                  <CloudOff size={13} className="shrink-0" />
                 ) : (
-                  <Cloud size={14} className="shrink-0" />
+                  <Cloud size={13} className="shrink-0" />
                 )}
                 <span className="truncate">{user ? 'Cuenta' : 'Sync'}</span>
               </button>
@@ -398,9 +448,9 @@ const AppContent = () => {
                 onClick={toggleFullscreen}
                 title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
                 aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Activar pantalla completa'}
-                className="min-h-[44px] px-1.5 flex items-center justify-center gap-1 bg-[#232323] border border-gray-600 rounded-md hover:bg-gray-700 text-gray-100 text-[11px] font-bold cursor-pointer"
+                className="min-h-[32px] px-1 flex items-center justify-center gap-1 bg-[#232323] border border-gray-600 rounded hover:bg-gray-700 text-gray-100 text-[11px] font-bold cursor-pointer"
               >
-                {isFullscreen ? <Minimize2 size={14} className="shrink-0 text-[#64b5f6]" /> : <Maximize2 size={14} className="shrink-0 text-[#64b5f6]" />}
+                {isFullscreen ? <Minimize2 size={13} className="shrink-0 text-[#64b5f6]" /> : <Maximize2 size={13} className="shrink-0 text-[#64b5f6]" />}
                 <span className="truncate">{isFullscreen ? 'Salir' : 'Pant.'}</span>
               </button>
 
@@ -409,9 +459,9 @@ const AppContent = () => {
                 onClick={() => handleOpenConfigTab('nomina')}
                 title="Configuración y Simulación de Nómina"
                 aria-label="Abrir configuración y simulación de nómina"
-                className="min-h-[44px] px-1.5 flex items-center justify-center gap-1 bg-[#232323] border border-gray-600 rounded-md hover:bg-gray-700 text-white text-[11px] font-bold cursor-pointer"
+                className="min-h-[32px] px-1 flex items-center justify-center gap-1 bg-[#232323] border border-gray-600 rounded hover:bg-gray-700 text-white text-[11px] font-bold cursor-pointer"
               >
-                <Settings size={14} className="shrink-0" />
+                <Settings size={13} className="shrink-0" />
                 <span className="truncate">Ajustes</span>
               </button>
             </div>
@@ -423,7 +473,7 @@ const AppContent = () => {
           <button
             type="button"
             onClick={clearSyncNotice}
-            className="w-full bg-[#00e676]/15 border-b border-[#00e676]/50 text-[#b9f6ca] text-xs font-bold px-3 py-1.5 text-center cursor-pointer shrink-0 fade-in"
+            className="w-full bg-[#00e676]/15 border-b border-[#00e676]/50 text-[#b9f6ca] text-[11px] font-bold px-2 py-1 text-center cursor-pointer shrink-0 fade-in"
           >
             {syncNotice}
           </button>
@@ -431,50 +481,40 @@ const AppContent = () => {
 
         {/* Aviso al tocar un día con el calendario bloqueado */}
         {!isLandscapeMobile && lockedHint && (
-          <div className="bg-red-950/80 border-b border-red-500/60 text-red-100 text-xs font-semibold px-3 py-1.5 text-center shrink-0 fade-in">
-            Calendario bloqueado para evitar toques accidentales. Pulsa <strong>Bloq.</strong> arriba o elige un turno en el <strong>Pincel</strong>.
+          <div className="bg-red-950/85 border-b border-red-500/60 text-red-100 text-[11px] font-semibold px-2 py-1 text-center shrink-0 fade-in">
+            Calendario bloqueado. Pulsa <strong>Bloq.</strong> arriba o abre <strong>Pincel de turnos</strong> abajo.
           </div>
         )}
 
-        {/* Guía inicial breve para usuarios nuevos */}
+        {/* Guía inicial en una sola línea compacta para no encoger el calendario */}
         {!isLandscapeMobile && isNewUnconfigured && (
-          <div className="bg-[#111927] border-b border-[#2979ff]/50 px-3 py-2 text-xs text-gray-100 shrink-0 fade-in">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-1">
-                <div className="font-black text-[#64b5f6]">Empieza en 3 pasos:</div>
-                <div className="text-[11px] text-gray-200 leading-snug">
-                  1. Configura tu salario y precios · 2. Carga tu patrón o pinta turnos · 3. Pulsa «Ver recibo del mes» abajo.
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenConfigTab('precios')}
-                    className="min-h-[34px] px-2.5 py-1 rounded bg-[#2979ff] hover:bg-blue-600 text-white font-bold text-[11px] cursor-pointer"
-                  >
-                    1. Configurar precios
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenConfigTab('turnos')}
-                    className="min-h-[34px] px-2.5 py-1 rounded bg-[#232323] border border-gray-600 hover:bg-gray-700 text-white font-bold text-[11px] cursor-pointer"
-                  >
-                    2. Cargar patrón
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={dismissOnboarding}
-                aria-label="Ocultar guía inicial"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded hover:bg-white/10 text-gray-300 cursor-pointer shrink-0"
-              >
-                <X size={16} />
-              </button>
-            </div>
+          <div className="bg-[#111927] border-b border-[#2979ff]/50 px-2 py-1 text-[11px] text-gray-100 shrink-0 flex items-center justify-between gap-1.5 fade-in">
+            <button
+              type="button"
+              onClick={() => handleOpenConfigTab('precios')}
+              className="flex-1 min-w-0 text-left truncate text-[#90caf9] hover:text-white font-bold cursor-pointer"
+            >
+              Primer uso: configura precios y patrón →
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHelpOpen(true)}
+              className="px-2 py-0.5 rounded bg-[#2979ff]/25 border border-[#2979ff] text-white font-bold text-[10px] shrink-0 cursor-pointer"
+            >
+              Guía
+            </button>
+            <button
+              type="button"
+              onClick={dismissOnboarding}
+              aria-label="Ocultar aviso inicial"
+              className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 text-gray-300 cursor-pointer shrink-0"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
-        {/* MiniStats */}
+        {/* MiniStats desplegable (colapsado por defecto para maximizar el calendario) */}
         {!isLandscapeMobile && (
           <MiniStats
             currentDate={currentDate}
@@ -483,7 +523,7 @@ const AppContent = () => {
           />
         )}
 
-        {/* Calendario */}
+        {/* Calendario: ocupa el máximo espacio posible */}
         <div className="relative flex-1 min-h-0 overflow-hidden">
           <AnimatePresence initial={false} custom={direction}>
             <motion.div
@@ -508,33 +548,47 @@ const AppContent = () => {
           </AnimatePresence>
         </div>
 
-        {/* Pincel de turnos explícito + Resumen inferior clickable */}
+        {/* Pincel de turnos desplegable con colores muy resaltados + Resumen compacto */}
         {!isLandscapeMobile && (
           <>
             <section
               aria-label="Pincel de turnos"
-              className="bg-[#0b0b0b] border-t border-gray-700 px-2 py-1.5 shrink-0 space-y-1.5"
+              className="bg-[#0b0b0b] border-t border-gray-700 shrink-0"
             >
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <div className="flex items-center gap-1.5 font-bold text-gray-200 min-w-0">
-                  <Paintbrush size={13} className="text-[#64b5f6] shrink-0" aria-hidden="true" />
-                  <span className="uppercase tracking-wide truncate">Pincel de turnos</span>
-                  {activeBrushItem ? (
-                    <span className="px-1.5 py-0.5 rounded bg-[#2979ff]/30 border border-[#2979ff] text-white text-[10px] font-black shrink-0">
-                      Pintando: {activeBrushItem.fullLabel}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-gray-300 font-normal truncate hidden xs:inline">
-                      (toca un turno para pintar)
-                    </span>
-                  )}
-                </div>
+              <div className="flex items-center justify-between gap-1.5 px-2 py-1">
+                <button
+                  type="button"
+                  onClick={() => setIsBrushOpen((prev) => !prev)}
+                  aria-expanded={isBrushOpen}
+                  aria-label={isBrushOpen ? 'Ocultar pincel y colores de turnos' : 'Desplegar pincel y colores de turnos'}
+                  className="flex-1 min-w-0 min-h-[28px] flex items-center justify-between gap-2 text-[11px] font-bold text-gray-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Paintbrush size={13} className="text-[#64b5f6] shrink-0" aria-hidden="true" />
+                    <span className="uppercase tracking-wide truncate">Pincel / Colores</span>
+                    {activeBrushItem ? (
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-black border shrink-0 ${activeBrushItem.vividClass}`}>
+                        {activeBrushItem.label}
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                        {BRUSH_ITEMS.slice(0, 6).map((item) => (
+                          <span key={item.type} className={`w-2.5 h-2.5 rounded-full inline-block ${item.dotClass}`}></span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex items-center gap-0.5 text-[10px] text-[#64b5f6] font-black shrink-0">
+                    <span>{isBrushOpen ? 'Ocultar' : 'Colores'}</span>
+                    {isBrushOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
+                  </span>
+                </button>
 
                 {(activeBrush !== null || editMode !== 0) && (
                   <button
                     type="button"
                     onClick={deactivateBrush}
-                    className="min-h-[30px] px-2 py-0.5 rounded bg-red-600/90 hover:bg-red-700 text-white text-[10px] font-black cursor-pointer shrink-0 flex items-center gap-1"
+                    className="min-h-[28px] px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white text-[10px] font-black cursor-pointer shrink-0 flex items-center gap-1"
                   >
                     <X size={12} />
                     <span>Desactivar</span>
@@ -542,37 +596,38 @@ const AppContent = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
-                {BRUSH_ITEMS.map((item) => {
-                  const isSelected = editMode === 1 && activeBrush === item.type;
-                  return (
-                    <button
-                      key={item.type}
-                      type="button"
-                      onClick={() => {
-                        if (isSelected) {
-                          setActiveBrush(null);
-                        } else {
-                          setEditMode(1);
-                          setActiveBrush(item.type);
-                          setLockedHint(false);
-                        }
-                      }}
-                      aria-pressed={isSelected}
-                      aria-label={`Pincel ${item.fullLabel}${isSelected ? ' (activo)' : ''}`}
-                      title={`Pintar días como ${item.fullLabel}`}
-                      className={`min-h-[34px] flex items-center justify-center gap-1 px-1.5 py-1 rounded text-[10px] sm:text-[11px] font-black uppercase transition-all cursor-pointer border ${
-                        isSelected
-                          ? 'bg-[#2979ff] text-white border-white shadow-sm'
-                          : 'bg-[#1a1a1a] text-gray-200 border-gray-700 hover:border-gray-500 hover:text-white'
-                      }`}
-                    >
-                      <span className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 ${item.dotClass}`} aria-hidden="true"></span>
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {isBrushOpen && (
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 px-2 pb-2 pt-1 border-t border-gray-800 fade-in">
+                  {BRUSH_ITEMS.map((item) => {
+                    const isSelected = editMode === 1 && activeBrush === item.type;
+                    return (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => {
+                          if (isSelected) {
+                            setActiveBrush(null);
+                          } else {
+                            setEditMode(1);
+                            setActiveBrush(item.type);
+                            setLockedHint(false);
+                          }
+                        }}
+                        aria-pressed={isSelected}
+                        aria-label={`Pincel ${item.fullLabel}${isSelected ? ' (activo)' : ''}`}
+                        title={`Pintar días como ${item.fullLabel}`}
+                        className={`min-h-[34px] flex items-center justify-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-black uppercase transition-all cursor-pointer border-2 shadow-sm ${item.vividClass} ${
+                          isSelected
+                            ? 'ring-2 ring-white scale-[1.04] brightness-110 shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                            : 'opacity-90 hover:opacity-100'
+                        }`}
+                      >
+                        <span className="truncate">{isSelected ? `✓ ${item.label}` : item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             <SummaryPanel currentDate={currentDate} onOpenPayroll={() => handleOpenConfigTab('nomina')} />
@@ -594,12 +649,7 @@ const AppContent = () => {
           onClose={() => setIsHelpOpen(false)}
           onOpenConfigTab={handleOpenConfigTab}
         />
-        <ExtraHoursModal
-          isOpen={isExtraModalOpen}
-          onClose={() => setIsExtraModalOpen(false)}
-          dateStr={selectedDateStr}
-          displayDate={selectedDisplayDate}
-        />
+        <ExtraHoursModal isOpen={isExtraModalOpen} onClose={() => setIsExtraModalOpen(false)} dateStr={selectedDateStr} displayDate={selectedDisplayDate} />
       </div>
     </div>
   );

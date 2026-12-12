@@ -39,31 +39,31 @@ export const SummaryPanel = ({ currentDate, onOpenPayroll }: SummaryPanelProps) 
       onClick={onOpenPayroll}
       title="Ver recibo simulado de nómina del mes"
       aria-label={`Resumen del mes: ${cT} días trabajados, ${cN} noches, ${cF} festivos, ${libres} libres. Pulsar para ver el recibo de nómina del mes`}
-      className="w-full bg-[#111] hover:bg-[#191919] active:bg-[#222] transition-colors cursor-pointer border-t border-gray-700 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] shrink-0 flex flex-col gap-1 text-center"
+      className="w-full bg-[#111] hover:bg-[#191919] active:bg-[#222] transition-colors cursor-pointer border-t border-gray-700 px-2 pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+5px)] shrink-0 flex items-center justify-between gap-1 text-center"
     >
-      <div className="w-full grid grid-cols-4 gap-2">
-        <div className="flex flex-col items-center justify-center">
-          <span className="text-[10px] text-gray-300 uppercase font-black leading-tight">TRABAJADOS</span>
-          <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cT}</span>
+      <div className="flex-1 min-w-0 grid grid-cols-4 gap-1">
+        <div className="flex flex-col items-center justify-center min-w-0">
+          <span className="text-[9px] text-gray-300 uppercase font-black leading-none truncate w-full">TRAB.</span>
+          <span className="text-sm sm:text-base font-black text-white leading-tight mt-0.5">{cT}</span>
         </div>
-        <div className="flex flex-col items-center justify-center">
-          <span className="text-[10px] text-[#64b5f6] uppercase font-black leading-tight">NOCHES</span>
-          <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cN}</span>
+        <div className="flex flex-col items-center justify-center min-w-0">
+          <span className="text-[9px] text-[#40a9ff] uppercase font-black leading-none truncate w-full">NOCH.</span>
+          <span className="text-sm sm:text-base font-black text-white leading-tight mt-0.5">{cN}</span>
         </div>
-        <div className="flex flex-col items-center justify-center">
-          <span className="text-[10px] text-[#ff5252] uppercase font-black leading-tight">FESTIVOS</span>
-          <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{cF}</span>
+        <div className="flex flex-col items-center justify-center min-w-0">
+          <span className="text-[9px] text-[#ff5252] uppercase font-black leading-none truncate w-full">FEST.</span>
+          <span className="text-sm sm:text-base font-black text-white leading-tight mt-0.5">{cF}</span>
         </div>
-        <div className="flex flex-col items-center justify-center">
-          <span className="text-[10px] text-gray-300 uppercase font-black leading-tight">LIBRES</span>
-          <span className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">{libres}</span>
+        <div className="flex flex-col items-center justify-center min-w-0">
+          <span className="text-[9px] text-gray-300 uppercase font-black leading-none truncate w-full">LIBR.</span>
+          <span className="text-sm sm:text-base font-black text-white leading-tight mt-0.5">{libres}</span>
         </div>
       </div>
 
-      <div className="w-full flex items-center justify-center gap-1.5 pt-1 border-t border-gray-800/90 text-[11px] font-bold text-[#64b5f6]">
-        <ReceiptText size={13} aria-hidden="true" />
-        <span>Ver recibo del mes</span>
-        <ChevronRight size={14} aria-hidden="true" />
+      <div className="shrink-0 flex items-center gap-0.5 px-2 py-1.5 rounded-md bg-[#2979ff]/25 border border-[#2979ff] text-[10px] sm:text-xs font-black text-[#90caf9] uppercase">
+        <ReceiptText size={12} aria-hidden="true" />
+        <span>Recibo</span>
+        <ChevronRight size={13} aria-hidden="true" />
       </div>
     </button>
   );
