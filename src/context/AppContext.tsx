@@ -2,9 +2,26 @@ import React, { createContext, useContext, useState, useEffect, useRef, ReactNod
 import { STORAGE_KEYS, DEFAULT_CONFIG, sanitizeImportedBackup, diffDaysUTC } from '../lib/constants';
 import { useAuth } from './AuthContext';
 import { db } from '../lib/firebase';
-import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, onSnapshot, writeBatch } from 'firebase/firestore';
 
 export type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline';
+
+export type PendingCloudRestore = {
+  email: string;
+  cloudTurnCount: number;
+  cloudExtrasCount: number;
+  cloudYears: string[];
+  localTurnCount: number;
+  localExtrasCount: number;
+  hasLocalChanges: boolean;
+  cloudProfile: {
+    patron?: number[];
+    start?: string;
+    config?: Record<string, any>;
+  } | null;
+  cloudData: Record<string, number>;
+  cloudExtras: Record<string, number>;
+};
 
 type AppState = {
   data: Record<string, number>;
@@ -18,7 +35,10 @@ type AppContextType = {
   state: AppState;
   syncStatus: SyncStatus;
   syncNotice: string | null;
+  pendingCloudRestore: PendingCloudRestore | null;
   clearSyncNotice: () => void;
+  confirmCloudRestore: (mode: 'restore' | 'merge') => Promise<void>;
+  cancelCloudRestore: () => Promise<void>;
   updateData: (date: string, type: number) => void;
   updateExtra: (date: string, hours: number) => void;
   updateConfig: (year: string, newConfig: any) => void;
@@ -27,7 +47,9 @@ type AppContextType = {
   updateStart: (date: string) => void;
   applyPatron: (year: number, refMonday: Date) => void;
   resetYear: (year: number) => void;
+  restoreYearSnapshot: (year: number, yearData: Record<string, number>) => Promise<void>;
   importData: (importedData: any) => boolean;
+  clearAllLocalData: () => void;
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -137,6 +159,7 @@ export function clearLocalUserStorage() {
     localStorage.removeItem(STORAGE_KEYS.PATRON);
     localStorage.removeItem(STORAGE_KEYS.START);
     localStorage.removeItem(STORAGE_KEYS.DIRTY_OFFLINE);
+    localStorage.removeItem(STORAGE_KEYS.LAST_SYNCED_UID);
   } catch {
     // Ignorar
   }
@@ -162,15 +185,32 @@ function clearDirtyOffline() {
   } catch {}
 }
 
+function getLastSyncedUid(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.LAST_SYNCED_UID);
+  } catch {
+    return null;
+  }
+}
+
+function setLastSyncedUid(uid: string | null) {
+  try {
+    if (uid) localStorage.setItem(STORAGE_KEYS.LAST_SYNCED_UID, uid);
+    else localStorage.removeItem(STORAGE_KEYS.LAST_SYNCED_UID);
+  } catch {}
+}
+
 export const AppProvider = ({ children }: { children: ReactNode }) => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [state, setState] = useState<AppState>(() => loadLocalSnapshot());
   const stateRef = useRef<AppState>(state);
   const prevUserRef = useRef<typeof user>(user);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [pendingCloudRestore, setPendingCloudRestore] = useState<PendingCloudRestore | null>(null);
+  const [approvedUid, setApprovedUid] = useState<string | null>(() => getLastSyncedUid());
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasMergedOnLoginRef = useRef(false);
+  const skipClearOnCancelRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
@@ -187,15 +227,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => {
       setSyncNotice(prev => (prev === msg ? null : prev));
-    }, 4000);
+    }, 4500);
   };
 
   useEffect(() => {
     const handleOffline = () => {
-      if (user) setSyncStatus('offline');
+      if (user && approvedUid === user.uid) setSyncStatus('offline');
     };
     const handleOnline = () => {
-      if (user) setSyncStatus('syncing');
+      if (user && approvedUid === user.uid) setSyncStatus('syncing');
     };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
@@ -203,27 +243,100 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [user]);
+  }, [user, approvedUid]);
 
   // Al cerrar sesión explícitamente, limpiar datos locales para privacidad en dispositivos compartidos
   useEffect(() => {
     if (prevUserRef.current && !user) {
-      clearLocalUserStorage();
-      const fresh = getDefaultAppState();
-      setState(fresh);
-      stateRef.current = fresh;
-      hasMergedOnLoginRef.current = false;
-      setSyncStatus('local');
-      showNotice('Sesión cerrada · Datos locales limpios');
+      setPendingCloudRestore(null);
+      setApprovedUid(null);
+      if (skipClearOnCancelRef.current) {
+        skipClearOnCancelRef.current = false;
+        setSyncStatus('local');
+        showNotice('Inicio de sesión cancelado · Se conservan tus datos locales');
+      } else {
+        clearLocalUserStorage();
+        const fresh = getDefaultAppState();
+        setState(fresh);
+        stateRef.current = fresh;
+        setSyncStatus('local');
+        showNotice('Sesión cerrada · Datos locales borrados del dispositivo');
+      }
     }
     prevUserRef.current = user;
   }, [user]);
 
-  // Sincronización granular con Firebase Firestore + Fusión inteligente al iniciar sesión
+  // Paso 1 de sincronización: al detectar una cuenta nueva (o distinta a la aprobada), inspeccionar la nube
+  // y pedir confirmación explícita ANTES de restaurar o sobrescribir datos locales.
   useEffect(() => {
     if (!user) {
-      hasMergedOnLoginRef.current = false;
+      setPendingCloudRestore(null);
       setSyncStatus('local');
+      return;
+    }
+
+    if (approvedUid === user.uid) {
+      return;
+    }
+
+    let cancelled = false;
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+
+    const inspectCloudBeforeRestore = async () => {
+      try {
+        const userRef = doc(db, 'users', user.uid);
+        const turnsRef = collection(db, 'users', user.uid, 'turns');
+        const [profileSnap, turnsSnap] = await Promise.all([
+          getDoc(userRef),
+          getDocs(turnsRef),
+        ]);
+
+        if (cancelled) return;
+
+        const cloudData: Record<string, number> = {};
+        const cloudExtras: Record<string, number> = {};
+        turnsSnap.forEach(docSnap => {
+          const turn = docSnap.data();
+          if (turn.type) cloudData[docSnap.id] = turn.type;
+          if (turn.extraHours) cloudExtras[docSnap.id] = turn.extraHours;
+        });
+
+        const cloudProfile = profileSnap.exists() ? (profileSnap.data() as any) : null;
+        const cloudYears = Object.keys(cloudProfile?.config || {}).sort();
+        const localSnap = stateRef.current;
+
+        setPendingCloudRestore({
+          email: user.email || 'Cuenta de Google',
+          cloudTurnCount: Object.keys(cloudData).length,
+          cloudExtrasCount: Object.keys(cloudExtras).length,
+          cloudYears,
+          localTurnCount: Object.keys(localSnap.data).length,
+          localExtrasCount: Object.keys(localSnap.extras).length,
+          hasLocalChanges: isDirtyOffline() || Object.keys(localSnap.data).length > 0 || Object.keys(localSnap.extras).length > 0,
+          cloudProfile,
+          cloudData,
+          cloudExtras,
+        });
+        setSyncStatus('local');
+      } catch (err) {
+        console.warn('Error inspeccionando datos en la nube:', err);
+        if (!cancelled) {
+          setSyncStatus('offline');
+          showNotice('No se pudo consultar la nube (sin conexión o permiso denegado)');
+        }
+      }
+    };
+
+    inspectCloudBeforeRestore();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, approvedUid]);
+
+  // Paso 2: listeners en tiempo real solo después de que el usuario confirme la sincronización de esta cuenta
+  useEffect(() => {
+    if (!user || approvedUid !== user.uid) {
       return;
     }
 
@@ -235,39 +348,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       (docSnap) => {
         if (docSnap.exists()) {
           const cloudSettings = docSnap.data();
-          const dirty = isDirtyOffline();
-
-          if (dirty) {
-            // Fusionar configuración local editada sin sesión con la nube por años
-            const localSnap = stateRef.current;
-            const mergedConfig = {
-              ...(cloudSettings.config || {}),
-              ...(localSnap.config || {}),
-            };
+          setState(prev => {
             const next: AppState = {
-              ...localSnap,
-              patron: localSnap.patron,
-              start: localSnap.start,
-              config: mergedConfig,
+              ...prev,
+              patron: Array.isArray(cloudSettings.patron) && cloudSettings.patron.length === 42 ? cloudSettings.patron : prev.patron,
+              start: typeof cloudSettings.start === 'string' ? cloudSettings.start : prev.start,
+              config: cloudSettings.config || prev.config,
             };
-            setState(next);
             persistLocal(next);
-            setDoc(userRef, buildValidUserDoc(next)).catch(() => {});
-          } else {
-            setState(prev => {
-              const next: AppState = {
-                ...prev,
-                patron: Array.isArray(cloudSettings.patron) && cloudSettings.patron.length === 42 ? cloudSettings.patron : prev.patron,
-                start: typeof cloudSettings.start === 'string' ? cloudSettings.start : prev.start,
-                config: cloudSettings.config || prev.config,
-              };
-              persistLocal(next);
-              return next;
-            });
-          }
-        } else {
-          setDoc(userRef, buildValidUserDoc(stateRef.current)).catch((err) => {
-            console.warn('Error creating user profile in cloud:', err);
+            return next;
           });
         }
         setSyncStatus(docSnap.metadata.fromCache && !navigator.onLine ? 'offline' : 'synced');
@@ -281,7 +370,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     const turnsRef = collection(db, 'users', user.uid, 'turns');
     const unsubTurns = onSnapshot(
       turnsRef,
-      async (querySnap) => {
+      (querySnap) => {
         const cloudData: Record<string, number> = {};
         const cloudExtras: Record<string, number> = {};
 
@@ -290,50 +379,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           if (turn.type) cloudData[docSnap.id] = turn.type;
           if (turn.extraHours) cloudExtras[docSnap.id] = turn.extraHours;
         });
-
-        if (!hasMergedOnLoginRef.current) {
-          hasMergedOnLoginRef.current = true;
-          const localSnap = stateRef.current;
-          const hasLocalEntries =
-            Object.keys(localSnap.data).length > 0 ||
-            Object.keys(localSnap.extras).length > 0;
-          const shouldMergeLocal = hasLocalEntries && (querySnap.empty || isDirtyOffline());
-
-          if (shouldMergeLocal) {
-            const mergedData = { ...cloudData, ...localSnap.data };
-            const mergedExtras = { ...cloudExtras, ...localSnap.extras };
-            const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
-
-            const allDates = new Set([
-              ...Object.keys(localSnap.data),
-              ...Object.keys(localSnap.extras),
-            ]);
-
-            allDates.forEach(date => {
-              const payload: Record<string, number> = {};
-              const t = Math.trunc(Number(mergedData[date] || 0));
-              const e = Number(mergedExtras[date] || 0);
-              if (t >= 1 && t <= 6) payload.type = t;
-              if (Number.isFinite(e) && e !== 0 && e >= -24 && e <= 24) payload.extraHours = e;
-              if (Object.keys(payload).length > 0) {
-                ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
-              }
-            });
-
-            clearDirtyOffline();
-            if (ops.length > 0) {
-              await commitOperationsInChunks(ops).catch(console.error);
-              showNotice(
-                querySnap.empty
-                  ? `✓ ${ops.length} días subidos a la nube`
-                  : `✓ Cambios sin sesión (${ops.length} días) fusionados con la nube`
-              );
-              return;
-            }
-          } else {
-            clearDirtyOffline();
-          }
-        }
 
         setState(prev => {
           const next: AppState = { ...prev, data: cloudData, extras: cloudExtras };
@@ -353,11 +398,105 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       unsubProfile();
       unsubTurns();
     };
-  }, [user]);
+  }, [user, approvedUid]);
+
+  const confirmCloudRestore = async (mode: 'restore' | 'merge') => {
+    if (!user || !pendingCloudRestore) return;
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+
+    const localSnap = stateRef.current;
+    const userRef = doc(db, 'users', user.uid);
+    const cloudProfile = pendingCloudRestore.cloudProfile;
+
+    try {
+      if (mode === 'merge') {
+        const mergedData = { ...pendingCloudRestore.cloudData, ...localSnap.data };
+        const mergedExtras = { ...pendingCloudRestore.cloudExtras, ...localSnap.extras };
+        const mergedConfig = {
+          ...(cloudProfile?.config || {}),
+          ...(localSnap.config || {}),
+        };
+        const next: AppState = {
+          data: mergedData,
+          extras: mergedExtras,
+          patron: localSnap.patron,
+          start: localSnap.start,
+          config: mergedConfig,
+        };
+        setState(next);
+        persistLocal(next);
+        await setDoc(userRef, buildValidUserDoc(next));
+
+        const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+        const allDates = new Set([
+          ...Object.keys(localSnap.data),
+          ...Object.keys(localSnap.extras),
+        ]);
+        allDates.forEach(date => {
+          const payload: Record<string, number> = {};
+          const t = Math.trunc(Number(mergedData[date] || 0));
+          const e = Number(mergedExtras[date] || 0);
+          if (t >= 1 && t <= 6) payload.type = t;
+          if (Number.isFinite(e) && e !== 0 && e >= -24 && e <= 24) payload.extraHours = e;
+          if (Object.keys(payload).length > 0) {
+            ops.push(b => b.set(doc(db, 'users', user.uid, 'turns', date), payload, { merge: true }));
+          }
+        });
+        if (ops.length > 0) {
+          await commitOperationsInChunks(ops);
+        }
+        clearDirtyOffline();
+        showNotice(`✓ Sincronización activada · Datos fusionados (${ops.length} días subidos)`);
+      } else {
+        // Restaurar estrictamente desde la nube (si la nube aún está vacía, inicializar perfil vacío en nube)
+        const next: AppState = cloudProfile
+          ? {
+              data: pendingCloudRestore.cloudData,
+              extras: pendingCloudRestore.cloudExtras,
+              patron: Array.isArray(cloudProfile.patron) && cloudProfile.patron.length === 42
+                ? cloudProfile.patron
+                : new Array(42).fill(0),
+              start: typeof cloudProfile.start === 'string' ? cloudProfile.start : '2026-01-01',
+              config: cloudProfile.config || getDefaultAppState().config,
+            }
+          : {
+              ...getDefaultAppState(),
+              data: pendingCloudRestore.cloudData,
+              extras: pendingCloudRestore.cloudExtras,
+            };
+
+        if (!cloudProfile) {
+          await setDoc(userRef, buildValidUserDoc(next));
+        }
+
+        setState(next);
+        persistLocal(next);
+        clearDirtyOffline();
+        showNotice(`✓ Datos de la nube restaurados (${Object.keys(next.data).length} días)`);
+      }
+
+      setLastSyncedUid(user.uid);
+      setApprovedUid(user.uid);
+      setPendingCloudRestore(null);
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (err) {
+      console.error('Error al confirmar restauración de la nube:', err);
+      setSyncStatus('offline');
+      showNotice('Error al sincronizar con la nube. Inténtalo de nuevo.');
+    }
+  };
+
+  const cancelCloudRestore = async () => {
+    skipClearOnCancelRef.current = true;
+    setPendingCloudRestore(null);
+    await logout().catch(() => {});
+  };
+
+  const isSyncActive = Boolean(user && approvedUid === user.uid);
 
   // Escritura granular por campos para que ningún dispositivo pise los datos del otro
   const patchUserFields = async (fields: Record<string, any>, fullFallbackState: AppState) => {
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return;
     }
@@ -394,7 +533,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return next;
     });
 
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return;
     }
@@ -440,7 +579,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return next;
     });
 
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return;
     }
@@ -479,7 +618,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
     setState(updated);
     persistLocal(updated);
-    // Actualiza solo la rama config.<year> sin tocar otros años ni el patrón
     patchUserFields({ [`config.${year}`]: cleanYearConf }, updated);
   };
 
@@ -560,7 +698,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setState(updatedState);
     persistLocal(updatedState);
 
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return;
     }
@@ -607,7 +745,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setState(updatedState);
     persistLocal(updatedState);
 
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return;
     }
@@ -632,6 +770,60 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  const restoreYearSnapshot = async (year: number, yearData: Record<string, number>) => {
+    const yearPrefix = `${year}-`;
+    const prevExtras = stateRef.current.extras;
+    const currentData = { ...stateRef.current.data };
+    const removedDates: string[] = [];
+
+    Object.keys(currentData).forEach(key => {
+      if (key.startsWith(yearPrefix)) {
+        delete currentData[key];
+        if (!yearData[key]) removedDates.push(key);
+      }
+    });
+
+    Object.entries(yearData).forEach(([date, type]) => {
+      if (date.startsWith(yearPrefix) && type >= 1 && type <= 6) {
+        currentData[date] = type;
+      }
+    });
+
+    const updatedState: AppState = { ...stateRef.current, data: currentData };
+    setState(updatedState);
+    persistLocal(updatedState);
+
+    if (!isSyncActive || !user) {
+      markDirtyOffline();
+      return;
+    }
+
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    removedDates.forEach(date => {
+      const ref = doc(db, 'users', user.uid, 'turns', date);
+      if (prevExtras[date]) {
+        ops.push(b => b.set(ref, { type: 0 }, { merge: true }));
+      } else {
+        ops.push(b => b.delete(ref));
+      }
+    });
+    Object.entries(yearData).forEach(([date, type]) => {
+      if (date.startsWith(yearPrefix) && type >= 1 && type <= 6) {
+        const ref = doc(db, 'users', user.uid, 'turns', date);
+        ops.push(b => b.set(ref, { type }, { merge: true }));
+      }
+    });
+
+    try {
+      if (ops.length > 0) await commitOperationsInChunks(ops);
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (e) {
+      console.error('Error restoring year snapshot in Firestore:', e);
+      setSyncStatus('offline');
+    }
+  };
+
   const importData = (importedData: any): boolean => {
     const sanitized = sanitizeImportedBackup(importedData);
     if (!sanitized) return false;
@@ -648,7 +840,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setState(updated);
     persistLocal(updated);
 
-    if (!user) {
+    if (!isSyncActive || !user) {
       markDirtyOffline();
       return true;
     }
@@ -695,13 +887,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return true;
   };
 
+  const clearAllLocalData = () => {
+    clearLocalUserStorage();
+    const fresh = getDefaultAppState();
+    setState(fresh);
+    stateRef.current = fresh;
+    showNotice('Datos locales borrados del dispositivo');
+  };
+
   return (
     <AppContext.Provider
       value={{
         state,
         syncStatus,
         syncNotice,
+        pendingCloudRestore,
         clearSyncNotice: () => setSyncNotice(null),
+        confirmCloudRestore,
+        cancelCloudRestore,
         updateData,
         updateExtra,
         updateConfig,
@@ -710,7 +913,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         updateStart,
         applyPatron,
         resetYear,
+        restoreYearSnapshot,
         importData,
+        clearAllLocalData,
       }}
     >
       {children}

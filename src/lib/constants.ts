@@ -7,6 +7,8 @@ export const STORAGE_KEYS = {
   PATRON: 'nomina_stellantis_universal_patron_v3',
   START: 'nomina_stellantis_universal_start_v3',
   DIRTY_OFFLINE: 'nomina_stellantis_dirty_offline_v1',
+  ONBOARDING_DISMISSED: 'nomina_stellantis_onboarding_dismissed_v1',
+  LAST_SYNCED_UID: 'nomina_stellantis_last_synced_uid_v1',
 };
 
 export const SHIFT_TYPES = {
@@ -31,37 +33,200 @@ export const COLORS = {
   BOLSA: '#ffd700',
 };
 
+// Valores neutros en 0 para evitar exponer datos salariales personales en el código público.
 export const DEFAULT_CONFIG = {
-  salario: 2516.37,
-  pagaExtra: 2516.37,
+  salario: 0,
+  pagaExtra: 0,
   pagaExtraVeranoMes: 5,   // Junio (0-indexed)
   pagaExtraNavidadMes: 9,  // Octubre (abono fin noviembre)
-  noche: 3.151789,
-  garantia: 2.2909,
-  festivo: 7.9452,
-  deduccion: 20.64,
-  prorrataSS: 443.18,
-  f99: 1.22,
-  bolsa: 131.38,
+  noche: 0,
+  garantia: 0,
+  festivo: 0,
+  deduccion: 0,
+  prorrataSS: 0,
+  f99: 0,
+  bolsa: 0,
   sumarExtrasABolsa: true,
   extraBase: 0,
-  otros: 38.37,
+  otros: 0,
+  adecTotal: 0,
+  mesesOtros: 12,
+  precioExtra: 0,
+  isDemoExample: false,
+  mesesParams: {} as Record<string, any>,
+};
+
+// Ejemplo ficticio explícito con cifras redondas inventadas (solo bajo solicitud del usuario).
+export const DEMO_EXAMPLE_CONFIG = {
+  salario: 1800,
+  pagaExtra: 1800,
+  pagaExtraVeranoMes: 5,
+  pagaExtraNavidadMes: 9,
+  noche: 2.5,
+  garantia: 1.8,
+  festivo: 6,
+  deduccion: 15,
+  prorrataSS: 300,
+  f99: 0,
+  bolsa: 12,
+  sumarExtrasABolsa: true,
+  extraBase: 0,
+  otros: 25,
   adecTotal: 8,
   mesesOtros: 12,
-  precioExtra: 20.00,
+  precioExtra: 18,
+  isDemoExample: true,
   mesesParams: {} as Record<string, any>,
+};
+
+export const GLOSSARY_ITEMS = [
+  {
+    code: 'H. TRAB',
+    title: 'Horas trabajadas',
+    description: 'Suma anual estimada de horas trabajadas (7,75 h por cada turno de Día, Noche o Festivo). La referencia de 1.720 h/año es orientativa.',
+  },
+  {
+    code: 'EXTRAS',
+    title: 'Horas extra',
+    description: 'Total anual de horas extra: suma de la base arrastrada configurada en Datos más las horas extra diarias registradas en el calendario.',
+  },
+  {
+    code: 'CONV',
+    title: 'Días de convenio',
+    description: 'Días libres por convenio disfrutados en el año (referencia habitual: 2 días al año).',
+  },
+  {
+    code: 'ADEC',
+    title: 'Días de adecuación',
+    description: 'Días de adecuación de jornada marcados en el año frente al saldo anual total configurado en Datos.',
+  },
+  {
+    code: 'BOLSA',
+    title: 'Bolsa de horas',
+    description: 'Saldo acumulado en bolsa: base oficial del año más las horas extra de meses en los que no esté marcada la casilla de cobro.',
+  },
+  {
+    code: 'VAC',
+    title: 'Vacaciones',
+    description: 'Días de vacaciones marcados en el calendario (referencia habitual: 30 días naturales/año).',
+  },
+  {
+    code: 'FEST',
+    title: 'Festivo',
+    description: 'Turno trabajado en sábado, domingo o festivo que devenga plus festivo (KA9) además de computar como jornada trabajada.',
+  },
+];
+
+export const PAYSLIP_CODE_HELP: Record<string, { label: string; description: string }> = {
+  G60: {
+    label: 'G60 Salario Base',
+    description: 'Salario base mensual prorrateado en base comercial de 30 días (descontando los días liquidados en concepto de vacaciones).',
+  },
+  G70: {
+    label: 'G70 Vacaciones',
+    description: 'Importe proporcional del salario base correspondiente a los días de vacaciones (VAC) marcados en el mes.',
+  },
+  K05: {
+    label: 'K05 Turno Variable Nocturno',
+    description: 'Plus por horas trabajadas en turno nocturno (7,75 h por noche o ajuste manual) multiplicadas por el precio/hora K05.',
+  },
+  K75: {
+    label: 'K75 Garantía Nocturna',
+    description: 'Complemento de garantía nocturna calculado sobre 3,75 unidades por cada noche trabajada (proporcional a las horas de noche).',
+  },
+  KA9: {
+    label: 'KA9 Jornada Ord. Sáb/Dom/Festivo',
+    description: 'Plus por horas trabajadas en sábado, domingo o festivo (FEST): 7,75 h por turno festivo (o ajuste manual) por su precio/hora.',
+  },
+  K70_KEA: {
+    label: 'Fijos (K70, KEA, Plus Transp.)',
+    description: 'Suma mensual de pluses fijos habituales configurados en Precios (puede omitirse en agosto si seleccionas 11 meses).',
+  },
+  F75: {
+    label: 'F75 IRPF',
+    description: 'Retención estimada de IRPF aplicada sobre el total de devengos brutos del mes según el porcentaje configurado.',
+  },
+  F99: {
+    label: 'F99 Retención en especie',
+    description: 'Retención fija repercutida por retribución en especie configurada en Precios (si aplica en tu recibo).',
+  },
+  SS: {
+    label: 'Seguridad Social (6,50 %)',
+    description: 'Cotización obrera estimada: 4,70 % contingencias comunes + 1,55 % desempleo + 0,10 % formación + 0,15 % MEI sobre base SS.',
+  },
+  KG5_U27: {
+    label: 'Ajuste Neto / Comedor (KG5 - U27)',
+    description: 'Ajuste directo sobre el líquido a percibir (por ejemplo compensaciones o descuentos de comedor en neto).',
+  },
 };
 
 export const R2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export const safeNum = (val: any, fallback = 0): number => {
   if (val === '' || val === null || val === undefined) return fallback;
+  if (typeof val === 'string') {
+    const parsed = parseDecimalInput(val);
+    return parsed === '' ? fallback : parsed;
+  }
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
 };
 
+// Acepta coma (,) y punto (.) decimal, además de separadores de miles españoles (ej. 2.516,37).
+export const parseDecimalInput = (raw: string): number | '' => {
+  if (raw === '' || raw === null || raw === undefined) return '';
+  let cleaned = String(raw).trim().replace(/\s+/g, '');
+  if (cleaned === '' || cleaned === '-' || cleaned === '+' || cleaned === ',' || cleaned === '.') return '';
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  if (hasComma && hasDot) {
+    // Si la coma aparece después del punto, el punto es separador de miles (formato ES: 1.234,56)
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // Formato EN: 1,234.56
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    cleaned = cleaned.replace(',', '.');
+  }
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : '';
+};
+
+export const formatDecimalES = (n: any, minDecimals = 2, maxDecimals = 2): string => {
+  const num = safeNum(n, 0);
+  return num.toLocaleString('es-ES', {
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: maxDecimals,
+  });
+};
+
+export const formatEditableDecimalES = (val: any, maxDecimals = 6): string => {
+  if (val === '' || val === null || val === undefined) return '';
+  const num = safeNum(val, NaN);
+  if (!Number.isFinite(num)) return '';
+  // Sin separador de miles para facilitar edición directa, pero siempre con coma decimal.
+  const rounded = Number(num.toFixed(maxDecimals));
+  return String(rounded).replace('.', ',');
+};
+
+export const isConfigEmpty = (conf: any): boolean => {
+  if (!conf) return true;
+  return (
+    safeNum(conf.salario, 0) === 0 &&
+    safeNum(conf.pagaExtra, 0) === 0 &&
+    safeNum(conf.noche, 0) === 0 &&
+    safeNum(conf.garantia, 0) === 0 &&
+    safeNum(conf.festivo, 0) === 0 &&
+    safeNum(conf.deduccion, 0) === 0 &&
+    safeNum(conf.otros, 0) === 0 &&
+    safeNum(conf.precioExtra, 0) === 0
+  );
+};
+
 export const normalizeIrpf = (val: any, fallback: any) => {
-  const raw = val !== undefined && val !== '' && val !== null ? safeNum(val, 20.64) : safeNum(fallback, 20.64);
+  const raw = val !== undefined && val !== '' && val !== null ? safeNum(val, 0) : safeNum(fallback, 0);
   if (raw > 0 && raw < 1) {
     return R2(Math.max(0, (raw - 0.065) * 100));
   }
@@ -75,12 +240,13 @@ export const getYearConfig = (configMap: Record<string, any>, year: number | str
   return {
     ...DEFAULT_CONFIG,
     ...rawConf,
-    noche: Number(rawConf.noche) === 3.1517 ? 3.151789 : safeNum(rawConf.noche, 3.151789),
-    prorrataSS: rawConf.prorrataSS !== undefined ? safeNum(rawConf.prorrataSS, 443.18) : 443.18,
-    f99: rawConf.f99 !== undefined ? safeNum(rawConf.f99, 1.22) : 1.22,
+    noche: safeNum(rawConf.noche, 0),
+    prorrataSS: rawConf.prorrataSS !== undefined ? safeNum(rawConf.prorrataSS, 0) : 0,
+    f99: rawConf.f99 !== undefined ? safeNum(rawConf.f99, 0) : 0,
     pagaExtraVeranoMes: rawConf.pagaExtraVeranoMes !== undefined ? safeNum(rawConf.pagaExtraVeranoMes, 5) : 5,
     pagaExtraNavidadMes: rawConf.pagaExtraNavidadMes !== undefined ? safeNum(rawConf.pagaExtraNavidadMes, 9) : 9,
     sumarExtrasABolsa: rawConf.sumarExtrasABolsa !== undefined ? Boolean(rawConf.sumarExtrasABolsa) : true,
+    isDemoExample: Boolean(rawConf.isDemoExample),
   };
 };
 
@@ -106,6 +272,11 @@ export const calculateUnpaidExtrasForYear = (
   return R2(unpaid);
 };
 
+export const getDefaultOtrosForMonth = (month: number, rawConfig: any): number => {
+  const mesesOtros = rawConfig?.mesesOtros !== undefined ? safeNum(rawConfig.mesesOtros, 12) : 12;
+  return (mesesOtros === 11 && month === 7) ? 0 : R2(safeNum(rawConfig?.otros, 0));
+};
+
 export const calculatePayrollForMonth = (
   year: number,
   month: number,
@@ -129,26 +300,37 @@ export const calculatePayrollForMonth = (
   hExtraMes = R2(hExtraMes);
 
   const p = customMonthParams || rawConfig?.mesesParams?.[month.toString()] || {};
-  const irpfPct = normalizeIrpf(p.irpf, rawConfig?.deduccion);
+  // Si el campo irpf existe explícitamente como '' en edición, computa como 0; si no existe, hereda el anual.
+  const irpfPct = customMonthParams && customMonthParams.irpf === ''
+    ? 0
+    : normalizeIrpf(p.irpf, rawConfig?.deduccion);
 
   const hNoche = p.hNocheManual !== undefined && p.hNocheManual !== '' ? safeNum(p.hNocheManual, 0) : R2(cN * 7.75);
   const hGarantia = R2((hNoche / 7.75) * 3.75);
   const hFestivo = p.hFestivoManual !== undefined && p.hFestivoManual !== '' ? safeNum(p.hFestivoManual, 0) : R2(cF * 7.75);
 
-  const salarioTotal = R2(safeNum(rawConfig?.salario, 2516.37));
+  const salarioTotal = R2(safeNum(rawConfig?.salario, 0));
   const ratioDia = salarioTotal / 30;
   const diasVac = Math.min(30, cV);
   const diasBase = Math.max(0, 30 - diasVac);
   const impVacaciones = diasVac > 0 ? R2(diasVac * ratioDia) : 0;
   const impBase = R2(salarioTotal - impVacaciones);
 
-  const impNoche = R2(hNoche * safeNum(rawConfig?.noche, 3.151789));
-  const impGarantia = R2(hGarantia * safeNum(rawConfig?.garantia, 2.2909));
-  const impFestivo = R2(hFestivo * safeNum(rawConfig?.festivo, 7.9452));
+  const impNoche = R2(hNoche * safeNum(rawConfig?.noche, 0));
+  const impGarantia = R2(hGarantia * safeNum(rawConfig?.garantia, 0));
+  const impFestivo = R2(hFestivo * safeNum(rawConfig?.festivo, 0));
 
-  const mesesOtros = rawConfig?.mesesOtros !== undefined ? safeNum(rawConfig.mesesOtros, 12) : 12;
-  const defaultOtros = (mesesOtros === 11 && month === 7) ? 0 : safeNum(rawConfig?.otros, 0);
-  const impOtros = p.otrosMes !== undefined && p.otrosMes !== '' ? R2(safeNum(p.otrosMes, 0)) : R2(defaultOtros);
+  const defaultOtros = getDefaultOtrosForMonth(month, rawConfig);
+  // Si el usuario dejó vacío el campo Fijos en edición (otrosMes === ''), computa como 0;
+  // si nunca se fijó para ese mes (undefined), usa el valor base anual (que también se muestra editable en el campo).
+  let impOtros: number;
+  if (customMonthParams && Object.prototype.hasOwnProperty.call(customMonthParams, 'otrosMes')) {
+    impOtros = customMonthParams.otrosMes === '' ? 0 : R2(safeNum(customMonthParams.otrosMes, 0));
+  } else if (p.otrosMes !== undefined && p.otrosMes !== '') {
+    impOtros = R2(safeNum(p.otrosMes, 0));
+  } else {
+    impOtros = R2(defaultOtros);
+  }
 
   const mesExtraVerano = rawConfig?.pagaExtraVeranoMes !== undefined ? safeNum(rawConfig.pagaExtraVeranoMes, 5) : 5;
   const mesExtraNavidad = rawConfig?.pagaExtraNavidadMes !== undefined ? safeNum(rawConfig.pagaExtraNavidadMes, 9) : 9;
@@ -156,7 +338,7 @@ export const calculatePayrollForMonth = (
 
   let impExtras = 0;
   if (hExtraMes !== 0 && p.cobrarExtras) {
-    impExtras = R2(hExtraMes * safeNum(rawConfig?.precioExtra, 20));
+    impExtras = R2(hExtraMes * safeNum(rawConfig?.precioExtra, 0));
   }
 
   const valPrima = R2(safeNum(p.prima, 0));
@@ -164,9 +346,9 @@ export const calculatePayrollForMonth = (
 
   const totalBruto = R2(impBase + impVacaciones + impNoche + impGarantia + impFestivo + impPagaExtra + impOtros + impExtras + valPrima);
 
-  const prorrataSS = safeNum(rawConfig?.prorrataSS, 443.18);
-  const f99 = safeNum(rawConfig?.f99, 1.22);
-  const baseSS = R2((totalBruto - impPagaExtra) + prorrataSS);
+  const prorrataSS = safeNum(rawConfig?.prorrataSS, 0);
+  const f99 = safeNum(rawConfig?.f99, 0);
+  const baseSS = totalBruto > 0 || prorrataSS > 0 ? R2((totalBruto - impPagaExtra) + prorrataSS) : 0;
 
   const cuotaIRPF = R2(totalBruto * (irpfPct / 100));
   const cuotaSS = R2(
@@ -293,4 +475,45 @@ export const sanitizeImportedBackup = (raw: any) => {
   }
 
   return result;
+};
+
+export interface BackupPreviewSummary {
+  fileName: string;
+  exportedAt: string | null;
+  turnCount: number;
+  extrasCount: number;
+  dateRange: string | null;
+  configYears: string[];
+  hasPatron: boolean;
+  raw: any;
+}
+
+export const inspectBackupSummary = (raw: any, fileName: string, lastModified?: number): BackupPreviewSummary | null => {
+  const sanitized = sanitizeImportedBackup(raw);
+  if (!sanitized) return null;
+
+  const turnDates = Object.keys(sanitized.data || {}).sort();
+  const extraDates = Object.keys(sanitized.extras || {}).sort();
+  const allDates = Array.from(new Set([...turnDates, ...extraDates])).sort();
+  const dateRange = allDates.length > 0
+    ? (allDates[0] === allDates[allDates.length - 1] ? allDates[0] : `${allDates[0]} a ${allDates[allDates.length - 1]}`)
+    : null;
+
+  let exportedAt: string | null = null;
+  if (typeof raw?.exportedAt === 'string' && !Number.isNaN(Date.parse(raw.exportedAt))) {
+    exportedAt = new Date(raw.exportedAt).toLocaleString('es-ES');
+  } else if (lastModified) {
+    exportedAt = new Date(lastModified).toLocaleString('es-ES');
+  }
+
+  return {
+    fileName,
+    exportedAt,
+    turnCount: turnDates.length,
+    extrasCount: extraDates.length,
+    dateRange,
+    configYears: Object.keys(sanitized.config || {}).sort(),
+    hasPatron: Boolean(sanitized.patron),
+    raw,
+  };
 };

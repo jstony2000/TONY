@@ -38,6 +38,7 @@ function initDb(): Firestore {
 export const db = initDb();
 
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const resolveRedirectLogin = async () => {
   try {
